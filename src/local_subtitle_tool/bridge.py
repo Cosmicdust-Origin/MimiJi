@@ -57,6 +57,12 @@ from .providers import (
     get_provider,
     terminate_active_processes,
 )
+from .queue import (
+    MAX_QUEUE_ITEMS,
+    JobQueue,
+    QueueItemStatus,
+    QueueStoreError,
+)
 from .subtitles import ValidationResult, build_and_validate
 from .transcriber import TranscriptionCancelled, transcribe
 from .translator import (
@@ -78,7 +84,7 @@ _UNTRANSLATED_KEYS = frozenset(
     {
         "raw_ja", "ja_fixed", "ko", "path", "file_name", "video_path", "output_dir",
         "code", "job_id", "reason", "time", "size", "url", "provider", "id", "raw_id",
-        "updated_text", "elapsed_text", "kind",
+        "updated_text", "elapsed_text", "kind", "item_id", "profile",
     }
 )
 
@@ -98,6 +104,15 @@ SPEED_OPTIONS = ["standard", "fast"]
 JOB_FILTER_OPTIONS = frozenset({"all", "incomplete"})
 JOB_SORT_OPTIONS = frozenset({"recent", "completed", "created"})
 REVIEW_AUTO_ACCEPT_SECONDS = 60
+QUEUE_START_DELAY_MS = 350
+
+QUEUE_STATUS_LABELS = {
+    QueueItemStatus.WAITING.value: "대기 중",
+    QueueItemStatus.RUNNING.value: "실행 중",
+    QueueItemStatus.REVIEW.value: "번역 검토 필요",
+    QueueItemStatus.BLOCKED.value: "조치 필요",
+    QueueItemStatus.COMPLETED.value: "완료",
+}
 
 
 def _recommended_labels(options: list[str], recommended: str | None) -> list[str]:
@@ -201,6 +216,7 @@ class AppBridge(QObject):
     resultsChanged = Signal()
     reviewChanged = Signal()
     reviewIdleChanged = Signal()
+    queueChanged = Signal()
     accountsChanged = Signal()
     themeChanged = Signal()
     languageChanged = Signal()
@@ -215,11 +231,24 @@ class AppBridge(QObject):
         *,
         settings: QSettings | None = None,
         registry: JobRegistry | None = None,
+        queue: JobQueue | None = None,
         auto_diagnose: bool = True,
     ) -> None:
         super().__init__()
         self._settings = settings or _default_settings()
         self._registry = registry or JobRegistry()
+        self._queue_load_error = ""
+        if queue is not None:
+            self._queue = queue
+        else:
+            queue_path = self._registry.path.parent / "queue.json"
+            try:
+                self._queue = JobQueue(queue_path)
+            except QueueStoreError as exc:
+                self._queue_load_error = str(exc)
+                _logger.error("작업 큐를 읽지 못했습니다.", exc_info=exc)
+                self._queue = JobQueue(queue_path.with_name("queue-recovered.json"))
+        self._queue.recover_interrupted()
         self._auto_diagnose = auto_diagnose
         self._cancel_event = threading.Event()
         self._worker: threading.Thread | None = None
@@ -499,6 +528,7 @@ class AppBridge(QObject):
             self.resultsChanged,
             self.reviewChanged,
             self.reviewIdleChanged,
+            self.queueChanged,
             self.accountsChanged,
         ):
             signal.emit()
@@ -979,6 +1009,7 @@ class AppBridge(QObject):
         labels = {
             "home": "새 자막 작업",
             "running": f"{self._code or '작업'} · 실행 중",
+            "queue": "작업 큐",
             "jobs": "이전 작업",
             "diagnostic": "환경 진단",
             "settings": "고급 설정",
@@ -1021,6 +1052,92 @@ class AppBridge(QObject):
         self._settings.setValue("jobs/sort", normalized)
         self._settings.sync()
         self.refreshJobs()
+
+    @Property(list, notify=queueChanged)
+    def queueItems(self) -> list[dict[str, Any]]:
+        return self._t_list(self._raw_queueItems())
+
+    def _raw_queueItems(self) -> list[dict[str, Any]]:
+        current_id = self._queue.current_item_id
+        views: list[dict[str, Any]] = []
+        for index, item in enumerate(self._queue.items):
+            config = item.job_config()
+            views.append(
+                {
+                    "item_id": item.item_id,
+                    "position": index + 1,
+                    "code": config.code,
+                    "file_name": config.video_path.name,
+                    "output_dir": str(config.output_dir),
+                    "profile": (
+                        f"{config.provider} · {config.model} · "
+                        f"{config.reasoning_effort} · {config.speed_mode}"
+                    ),
+                    "status": item.status,
+                    "status_label": QUEUE_STATUS_LABELS[item.status],
+                    "error": item.error or "",
+                    "current": item.item_id == current_id,
+                    "can_move_up": (
+                        item.status == QueueItemStatus.WAITING.value
+                        and index > 0
+                        and self._queue.items[index - 1].status
+                        == QueueItemStatus.WAITING.value
+                    ),
+                    "can_move_down": (
+                        item.status == QueueItemStatus.WAITING.value
+                        and index + 1 < len(self._queue.items)
+                        and self._queue.items[index + 1].status
+                        == QueueItemStatus.WAITING.value
+                    ),
+                    "can_remove": (
+                        item.status
+                        not in {
+                            QueueItemStatus.RUNNING.value,
+                            QueueItemStatus.REVIEW.value,
+                        }
+                    ),
+                }
+            )
+        return views
+
+    @Property(int, notify=queueChanged)
+    def queueCount(self) -> int:
+        return len(self._queue.items)
+
+    @Property(int, notify=queueChanged)
+    def queuePendingCount(self) -> int:
+        return self._queue.pending_count
+
+    @Property(int, notify=queueChanged)
+    def queueCapacity(self) -> int:
+        return MAX_QUEUE_ITEMS
+
+    @Property(bool, notify=queueChanged)
+    def queueActive(self) -> bool:
+        return self._queue.active
+
+    @Property(bool, notify=queueChanged)
+    def queueCanAdd(self) -> bool:
+        return not self._busy and len(self._queue.items) < MAX_QUEUE_ITEMS
+
+    @Property(bool, notify=queueChanged)
+    def queueCanStart(self) -> bool:
+        if self._busy or self._review_busy:
+            return False
+        current = self._queue.current
+        if current is not None and current.status == QueueItemStatus.REVIEW.value:
+            return False
+        return any(
+            item.status in {
+                QueueItemStatus.WAITING.value,
+                QueueItemStatus.BLOCKED.value,
+            }
+            for item in self._queue.items
+        )
+
+    @Property(str, notify=queueChanged)
+    def queuePausedReason(self) -> str:
+        return self._t(self._queue.paused_reason or "")
 
     @Property(bool, notify=jobsChanged)
     def resumeChoiceVisible(self) -> bool:
@@ -1104,11 +1221,12 @@ class AppBridge(QObject):
 
     @Slot(str)
     def showScreen(self, screen: str) -> None:
-        if self._busy and screen not in {"running", "done"}:
+        if self._busy and screen not in {"running", "queue", "done"}:
             return
         if screen not in {
             "home",
             "running",
+            "queue",
             "jobs",
             "diagnostic",
             "settings",
@@ -1129,6 +1247,8 @@ class AppBridge(QObject):
     def initialize(self) -> None:
         self.refreshJobs()
         self.refreshDiarizationStatus()
+        if self._queue_load_error:
+            self._notify(self._queue_load_error)
         if self._auto_diagnose:
             self.refreshAccounts()
         report = load_diagnostic_report()
@@ -1228,6 +1348,120 @@ class AppBridge(QObject):
             return
         self._start_job(config, resume=False)
 
+    @Slot()
+    def enqueueJob(self) -> None:
+        if self._busy or self._resume_settings_mode:
+            return
+        try:
+            config = self.buildConfig()
+            self._queue.add(config)
+        except (ValueError, QueueStoreError) as exc:
+            self._notify(str(exc))
+            return
+        self._notify(
+            f"{config.code} 작업을 큐에 추가했습니다. "
+            f"현재 {len(self._queue.items)}/{MAX_QUEUE_ITEMS}개입니다."
+        )
+        self._clear_new_job_form()
+        self.queueChanged.emit()
+        self.formChanged.emit()
+        self.stateChanged.emit()
+
+    @Slot()
+    def startQueue(self) -> None:
+        if self._busy or self._review_busy:
+            return
+        current = self._queue.current
+        if current is not None and current.status == QueueItemStatus.REVIEW.value:
+            self._load_config(current.job_config())
+            self._open_review(current.job_config())
+            self._notify("현재 큐 작업의 번역 검토를 먼저 마쳐야 합니다.")
+            self.queueChanged.emit()
+            self.stateChanged.emit()
+            return
+        if current is not None and current.status == QueueItemStatus.BLOCKED.value:
+            self._queue.retry_blocked()
+        if self._queue.next_waiting() is None:
+            self._notify("시작할 대기 작업이 없습니다.")
+            return
+        self._queue.start()
+        self.queueChanged.emit()
+        self._start_next_queue_item()
+
+    @Slot()
+    def pauseQueue(self) -> None:
+        if not self._queue.active:
+            return
+        self._queue.pause("현재 작업이 끝난 뒤 작업 큐를 일시정지합니다.")
+        self._notify("작업 큐를 일시정지했습니다. 현재 작업은 계속 진행합니다.")
+        self.queueChanged.emit()
+
+    @Slot()
+    def stopCurrentQueueJob(self) -> None:
+        if not self._busy or self._queue.current is None:
+            return
+        self._queue.pause("현재 작업을 중지해 작업 큐가 일시정지되었습니다.")
+        self.queueChanged.emit()
+        self.stopJob()
+
+    @Slot(str, int)
+    def moveQueueItem(self, item_id: str, offset: int) -> None:
+        if self._busy and item_id == self._queue.current_item_id:
+            return
+        try:
+            self._queue.move(item_id, int(offset))
+        except QueueStoreError as exc:
+            self._notify(str(exc))
+            return
+        self.queueChanged.emit()
+
+    @Slot(str)
+    def removeQueueItem(self, item_id: str) -> None:
+        if self._busy and item_id == self._queue.current_item_id:
+            return
+        try:
+            self._queue.remove(item_id)
+        except QueueStoreError as exc:
+            self._notify(str(exc))
+            return
+        self.queueChanged.emit()
+
+    @Slot()
+    def clearCompletedQueueItems(self) -> None:
+        removed = self._queue.clear_completed()
+        if removed:
+            self._notify(f"완료된 큐 항목 {removed}개를 목록에서 비웠습니다.")
+            self.queueChanged.emit()
+
+    def _start_next_queue_item(self) -> None:
+        if self._busy or self._review_busy or not self._queue.active:
+            return
+        current = self._queue.current
+        if current is not None:
+            if current.status == QueueItemStatus.REVIEW.value:
+                self._load_config(current.job_config())
+                self._open_review(current.job_config())
+                self.queueChanged.emit()
+                self.stateChanged.emit()
+            return
+        item = self._queue.next_waiting()
+        if item is None:
+            if self._queue.finish_if_empty():
+                self._notify("작업 큐의 모든 작업을 완료했습니다.")
+                _play_completion_sound()
+                self._screen = "queue"
+                self.queueChanged.emit()
+                self.stateChanged.emit()
+            return
+        self._queue.mark_running(item.item_id)
+        config = item.job_config()
+        self._load_config(config)
+        self.queueChanged.emit()
+        self._start_job(
+            config,
+            resume=JobPaths(config).manifest.is_file(),
+        )
+
     def _start_job(
         self,
         config: JobConfig,
@@ -1237,6 +1471,14 @@ class AppBridge(QObject):
         profile_switch_from: JobConfig | None = None,
     ) -> None:
         self._stop_review_idle_timer()
+        queued = self._queue.current
+        if (
+            queued is not None
+            and queued.status == QueueItemStatus.REVIEW.value
+            and queued.job_config() == config
+        ):
+            self._queue.mark_running(queued.item_id)
+            self.queueChanged.emit()
         self._active_config = config
         self._cancel_event.clear()
         self._busy = True
@@ -1442,7 +1684,7 @@ class AppBridge(QObject):
             or self._busy
             or self._review_busy
             or self.reviewUnresolvedCount == 0
-            or self.reviewAcceptableCount == 0
+            or not self._review_auto_accept_ids()
         ):
             self._stop_review_idle_timer()
             return
@@ -1458,18 +1700,19 @@ class AppBridge(QObject):
 
     def _auto_accept_review_items(self) -> None:
         config = self._review_config
+        safe_ids = self._review_auto_accept_ids()
         if (
             config is None
             or self._screen != "review"
             or self._busy
             or self._review_busy
-            or self.reviewAcceptableCount == 0
+            or not safe_ids
         ):
             self._stop_review_idle_timer()
             return
         self._stop_review_idle_timer()
         try:
-            accepted, skipped = accept_model_translations(config)
+            accepted, skipped = accept_model_translations(config, raw_ids=safe_ids)
         except (OSError, ValueError) as exc:
             self._notify(f"모델 번역을 자동 채택하지 못했습니다: {exc}")
             return
@@ -1598,6 +1841,31 @@ class AppBridge(QObject):
             1
             for item in self._review_items
             if not item.get("resolved") and item.get("kind") == "review" and item.get("ko")
+        )
+
+    def _review_auto_accept_ids(self) -> list[int]:
+        return [
+            int(item["raw_id"])
+            for item in self._review_items
+            if (
+                not item.get("resolved")
+                and item.get("kind") == "review"
+                and item.get("ko")
+                and item.get("auto_accept_safe", True)
+            )
+        ]
+
+    @Property(int, notify=reviewChanged)
+    def reviewUnsafeAutoAcceptCount(self) -> int:
+        return sum(
+            1
+            for item in self._review_items
+            if (
+                not item.get("resolved")
+                and item.get("kind") == "review"
+                and item.get("ko")
+                and not item.get("auto_accept_safe", True)
+            )
         )
 
     @Property(str, notify=reviewChanged)
@@ -2131,6 +2399,12 @@ class AppBridge(QObject):
     def newJob(self) -> None:
         if self._busy:
             return
+        self._clear_new_job_form()
+        self._screen = "home"
+        self.formChanged.emit()
+        self.stateChanged.emit()
+
+    def _clear_new_job_form(self) -> None:
         self._stop_review_idle_timer()
         self._resume_choice_visible = False
         self._resume_settings_mode = False
@@ -2142,9 +2416,6 @@ class AppBridge(QObject):
         self._output_dir_auto = True
         self._file_meta = "영상을 선택하지 않았습니다."
         self._last_error = ""
-        self._screen = "home"
-        self.formChanged.emit()
-        self.stateChanged.emit()
 
     def _launch(self, operation: str, target) -> None:
         def runner() -> None:
@@ -2292,6 +2563,13 @@ class AppBridge(QObject):
         self._first_event_seconds = None
         self._request_phase = ""
         self._request_elapsed_text = ""
+        queued_item = self._queue.current
+        queued_job = bool(
+            queued_item is not None
+            and self._active_config is not None
+            and queued_item.job_config() == self._active_config
+        )
+        start_next_queued = False
         if error is None and isinstance(result, tuple):
             config, validation = result
             if isinstance(config, JobConfig) and isinstance(validation, ValidationResult):
@@ -2302,7 +2580,30 @@ class AppBridge(QObject):
                 self._task_detail = "결과 파일을 저장하고 자동 검사를 마쳤습니다."
                 self._overall_progress = 1.0
                 if validation.ok:
-                    _play_completion_sound()
+                    if queued_job and queued_item is not None:
+                        self._queue.mark_completed(queued_item.item_id)
+                        if self._queue.active and self._queue.next_waiting() is not None:
+                            self._screen = "queue"
+                            self._task_detail = "다음 큐 작업을 준비하고 있습니다."
+                            start_next_queued = True
+                        else:
+                            queue_finished = self._queue.finish_if_empty()
+                            self._screen = "queue"
+                            if queue_finished:
+                                self._notify("작업 큐의 모든 작업을 완료했습니다.")
+                            _play_completion_sound()
+                        self.queueChanged.emit()
+                    else:
+                        _play_completion_sound()
+                elif queued_job and queued_item is not None:
+                    message = "SRT 자동 검증을 통과하지 못해 작업 큐를 멈췄습니다."
+                    self._last_error = message
+                    self._task_title = "자막 검증이 필요합니다"
+                    self._task_detail = message
+                    self._screen = "queue"
+                    self._queue.mark_blocked(queued_item.item_id, message)
+                    self.queueChanged.emit()
+                    self._notify(message)
         else:
             message = _bounded_ui_message(error)
             self._last_error = message
@@ -2313,6 +2614,9 @@ class AppBridge(QObject):
             elif isinstance(error, (TranslationPartialError, TranslationReviewRequired)):
                 self._task_title = "번역 검토가 필요합니다"
                 self._task_detail = message
+                if queued_job and queued_item is not None:
+                    self._queue.mark_review(queued_item.item_id, message)
+                    self.queueChanged.emit()
                 if self._active_config is not None:
                     self._open_review(self._active_config)
                 else:
@@ -2343,11 +2647,20 @@ class AppBridge(QObject):
                 self._task_title = "작업을 완료하지 못했습니다"
                 self._task_detail = message
                 self._screen = "running"
+            if (
+                queued_job
+                and queued_item is not None
+                and not isinstance(error, (TranslationPartialError, TranslationReviewRequired))
+            ):
+                self._queue.mark_blocked(queued_item.item_id, message)
+                self.queueChanged.emit()
             self._notify(message)
         self.refreshJobs()
         self.stateChanged.emit()
         if self._quit_requested:
             QCoreApplication.quit()
+        elif start_next_queued:
+            QTimer.singleShot(QUEUE_START_DELAY_MS, self._start_next_queue_item)
 
     def _load_results(self, config: JobConfig, validation: ValidationResult) -> None:
         paths = JobPaths(config)

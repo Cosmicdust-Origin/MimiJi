@@ -29,12 +29,12 @@ from .diarization import (
 )
 from .model_manager import inspect_model_cache
 from .policy import (
-    _NORMALIZED_GENERIC_PHRASES,
     DEFAULT_VAD_PARAMETERS,
     POLICY_SOURCE,
     POLICY_VERSION,
     _normalize,
     decode_options,
+    rescue_hallucination_reason,
 )
 from .preflight import check_cpu_runtime, check_cuda, probe_media
 from .repetition import collapse_repeats
@@ -322,6 +322,9 @@ def _rescue_reject_reason(
     text = str(segment.get("text", "")).strip()
     if not text:
         return "empty"
+    deterministic_reason = rescue_hallucination_reason({**segment, "rescue": True})
+    if deterministic_reason is not None:
+        return deterministic_reason
     if _is_term_echo(text, terms):
         return "term_echo"
     if float(segment.get("no_speech_prob", 0.0)) > RESCUE_MAX_NO_SPEECH:
@@ -332,8 +335,6 @@ def _rescue_reject_reason(
         rf"(.)\1{{{RESCUE_MAX_CHARACTER_RUN - 1},}}", text
     ):
         return "repetition"
-    if _normalize(text) in _NORMALIZED_GENERIC_PHRASES:
-        return "generic_phrase"
     start, end = float(segment["start"]), float(segment["end"])
     length = max(end - start, 0.001)
     # Overlap with all kept lines together: one long rescued line can repeat two

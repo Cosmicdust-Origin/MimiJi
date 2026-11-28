@@ -165,7 +165,14 @@ class JapaneseScreenCoverageTests(unittest.TestCase):
         missing = []
         # Modules whose messages reach the log, notifications, error lines or dialogs.
         # (translator.py is mostly model instructions; its screen messages are checked below.)
-        for name in ("bridge.py", "jobs.py", "diagnostics.py", "transcriber.py", "diarization.py"):
+        for name in (
+            "bridge.py",
+            "jobs.py",
+            "queue.py",
+            "diagnostics.py",
+            "transcriber.py",
+            "diarization.py",
+        ):
             tree = ast.parse((package / name).read_text(encoding="utf-8"))
             parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
 

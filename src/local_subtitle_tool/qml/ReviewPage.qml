@@ -120,6 +120,18 @@ Item {
                     font.weight: Font.DemiBold
                     wrapMode: Text.WordWrap
                 }
+                Text {
+                    Layout.fillWidth: true
+                    visible: bridge.reviewUnsafeAutoAcceptCount > 0
+                    text: bridge.tr("음성 근거가 불확실한 누락 복구 전사 ", bridge.uiLanguage)
+                          + bridge.reviewUnsafeAutoAcceptCount
+                          + bridge.tr("개는 자동 채택하지 않습니다. 직접 채택·수정·삭제하십시오.", bridge.uiLanguage)
+                    color: Theme.danger
+                    font.family: Theme.family
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
+                    wrapMode: Text.WordWrap
+                }
             }
         }
 
@@ -187,6 +199,15 @@ Item {
                                     font.family: Theme.family
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
+                                }
+                                Text {
+                                    visible: !row.modelData.resolved
+                                             && !row.held
+                                             && !row.modelData.auto_accept_safe
+                                    text: bridge.tr("자동 채택 제외", bridge.uiLanguage)
+                                    color: Theme.danger
+                                    font.family: Theme.family
+                                    font.pixelSize: 11
                                 }
                                 Item { Layout.fillWidth: true }
                                 AppButton {

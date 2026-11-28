@@ -26,7 +26,7 @@ from .core import (
     translation_profile,
 )
 from .languages import direction as get_direction
-from .policy import should_drop_segment
+from .policy import rescue_hallucination_reason, should_drop_segment
 from .providers import (
     ProviderCancelled,
     ProviderError,
@@ -80,11 +80,11 @@ class UnverifiableTranslationBatch(RuntimeError):
         self.batch_indexes = normalized
 
 
-TRANSLATION_POLICY_VERSION = "direct-ja-ko-v4-compact"
+TRANSLATION_POLICY_VERSION = "direct-ja-ko-v5-rescue-guard"
 # Response protocol. Batch caches and holds carry it; batches from an older protocol
 # are re-translated (never reported as unverifiable), holds survive the upgrade.
 TRANSLATION_PROTOCOL = "compact-v1"
-REVIEW_RETRY_POLICY_VERSION = "review-retry-v4"
+REVIEW_RETRY_POLICY_VERSION = "review-retry-v5-rescue-guard"
 MERGE_POLISH_POLICY_VERSION = "merge-boundary-v2"
 MERGE_POLISH_CHUNK_SIZE = 24
 MAX_TRANSIENT_ATTEMPTS = 3
@@ -294,7 +294,11 @@ SYSTEM_INSTRUCTIONS = "\n".join(
         "endcard(엔드카드 상투어). 단어가 들어 있는 줄은 번역하거나 review에 넣으십시오.",
         "11. おやすみ, ご視聴ありがとうございました, ありがとうございました는 음성 근거가 "
         "불확실하면 hallucination으로 생략하거나 review로 넣으십시오. "
-        "근거 없는 '잘 자'를 만들지 마십시오.",
+        "次の動画でお会いしましょう 같은 영상 마무리 상투어도 동일하게 처리하고, "
+        "근거 없는 '잘 자'나 '다음 영상에서 만나요'를 만들지 마십시오.",
+        "누락 복구 전사(rescue=true)는 무음·신음 구간을 VAD 없이 다시 읽은 결과이므로 "
+        "문자가 있다고 실제 발화로 단정하지 마십시오. 문맥에 맞지 않는 긴 문장, 기계적으로 "
+        "반복되는 절, 비정상적으로 늘어진 발화는 hallucination으로 생략하십시오.",
         "12. 확신할 수 없는 줄은 review에 가장 가능성 높은 ko와 구체적인 note를 적으십시오. "
         "ko에 '(검토)', '[검토]', '대사 확인 필요' 같은 표식을 넣지 마십시오.",
         "13. 인접한 줄이 한 문장 또는 한 자막 큐로 이어져야 하면 뒤쪽 줄의 raw_id를 "
@@ -343,7 +347,9 @@ SYSTEM_INSTRUCTIONS_KO_JA = "\n".join(
         "breath(호흡), laugh(웃음), noise(비발화 소리), hallucination(음성 근거 없는 상투어·환각), "
         "endcard(엔드카드 상투어). 단어가 들어 있는 줄은 번역하거나 review에 넣으십시오.",
         "11. '시청해 주셔서 감사합니다', '구독과 좋아요' 같은 영상 끝 인사는 음성 근거가 "
-        "불확실하면 hallucination으로 생략하거나 review로 넣으십시오.",
+        "불확실하면 hallucination으로 생략하거나 review로 넣으십시오. 누락 복구 전사"
+        "(rescue=true)는 무음·신음 구간을 VAD 없이 다시 읽은 결과이므로, 문맥에 맞지 않는 "
+        "긴 문장이나 기계적인 반복은 실제 발화로 단정하지 마십시오.",
         "12. 확신할 수 없는 줄은 review에 가장 가능성 높은 ja와 구체적인 note를 적으십시오. "
         "ja에 '(要確認)', '(검토)' 같은 표식을 넣지 마십시오.",
         "13. 인접한 줄이 한 문장 또는 한 자막 큐로 이어져야 하면 뒤쪽 줄의 raw_id를 "
@@ -418,6 +424,33 @@ def _low_confidence(segment: dict[str, Any]) -> bool:
     )
 
 
+_RESCUE_REVIEW_RISK_MARKERS = (
+    "실제 발화",
+    "음성 확인",
+    "음성 인식",
+    "인식 오류",
+    "반복",
+    "환각",
+    "확정하기 어렵",
+    "확정할 수 없",
+    "불확실",
+    "불분명",
+)
+
+
+def _safe_for_automatic_review_accept(
+    segment: dict[str, Any], reason: str | None
+) -> bool:
+    """Keep questionable rescue text out of the 60-second automatic approval path."""
+
+    if not segment.get("rescue"):
+        return True
+    if should_drop_segment(segment) or _low_confidence(segment):
+        return False
+    note = str(reason or "")
+    return not any(marker in note for marker in _RESCUE_REVIEW_RISK_MARKERS)
+
+
 def _log(callback: ProgressCallback | None, message: str) -> None:
     if callback:
         callback(message)
@@ -436,6 +469,8 @@ def _segment_view(segment: dict[str, Any]) -> dict[str, Any]:
         "no_speech_prob": round(float(segment.get("no_speech_prob", 0.0)), 4),
         "avg_logprob": round(float(segment.get("avg_logprob", 0.0)), 4),
     }
+    if segment.get("rescue"):
+        view["rescue"] = True
     for key in ("speaker", "speaker_id", "speaker_label"):
         if segment.get(key) is not None:
             view[key] = str(segment[key])
@@ -2555,6 +2590,12 @@ def pending_review_items(config: JobConfig) -> list[dict[str, Any]]:
                     "resolved": resolution is not None,
                     "resolution_source": (resolution or {}).get("source"),
                     "resolution_label": _resolution_label(resolution),
+                    "auto_accept_safe": (
+                        kind == "review"
+                        and _safe_for_automatic_review_accept(
+                            segment, str(decision.get("reason") or "").strip()
+                        )
+                    ),
                 }
             )
     return pending
@@ -3097,15 +3138,20 @@ def translate(
     for segment in segments:
         raw_id = int(segment["id"])
         if _auto_omit(segment):
+            rescue_reason = rescue_hallucination_reason(segment)
             decisions_by_id[raw_id] = {
                 "raw_id": raw_id,
                 "ja_fixed": str(segment.get("text", "")).strip(),
                 "ko": "",
                 "action": "omitted",
                 "merge_with_previous": False,
-                "reason": "고신뢰 무음/클립 경계 상투어 환각 후보",
+                "reason": (
+                    f"누락 복구 전사 환각 자동 제외({rescue_reason})"
+                    if rescue_reason
+                    else "고신뢰 무음/클립 경계 상투어 환각 후보"
+                ),
                 "register_note": None,
-                "source": "narrow_auto_filter",
+                "source": "deterministic_auto_filter",
             }
         else:
             translatable.append(segment)

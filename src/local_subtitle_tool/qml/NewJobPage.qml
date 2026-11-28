@@ -360,6 +360,14 @@ Item {
             detail: bridge.resumeSettingsMode
                     ? bridge.tr("완료된 배치와 보류 배치는 자동으로 다시 요청하지 않습니다.", bridge.uiLanguage)
                     : bridge.tr("완료 파일 6개를 출력합니다. 전사와 번역 체크포인트는 자동 저장됩니다.", bridge.uiLanguage)
+                      + " · " + bridge.tr("큐", bridge.uiLanguage) + " "
+                      + bridge.queueCount + "/" + bridge.queueCapacity
+            AppButton {
+                visible: !bridge.resumeSettingsMode
+                text: bridge.tr("큐에 추가", bridge.uiLanguage)
+                enabled: bridge.canStart && bridge.queueCanAdd
+                onClicked: bridge.enqueueJob()
+            }
             AppButton {
                 text: bridge.resumeSettingsMode ? bridge.tr("새 설정으로 이어하기", bridge.uiLanguage) : bridge.tr("자막 생성", bridge.uiLanguage)
                 kind: "primary"

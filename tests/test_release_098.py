@@ -159,7 +159,7 @@ class Release098Tests(unittest.TestCase):
             ):
                 bridge._tick()
 
-            accept.assert_called_once_with(bridge._review_config)
+            accept.assert_called_once_with(bridge._review_config, raw_ids=[1])
             finish.assert_called_once()
 
     def test_review_activity_resets_timer_but_held_only_review_does_not_arm(self) -> None:

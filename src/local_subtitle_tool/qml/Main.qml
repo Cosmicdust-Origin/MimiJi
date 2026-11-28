@@ -42,11 +42,12 @@ ApplicationWindow {
     function screenIndex(name) {
         if (name === "home") return 0
         if (name === "running") return 1
-        if (name === "jobs") return 2
-        if (name === "diagnostic") return 3
-        if (name === "settings") return 4
-        if (name === "done") return 5
-        if (name === "review") return 6
+        if (name === "queue") return 2
+        if (name === "jobs") return 3
+        if (name === "diagnostic") return 4
+        if (name === "settings") return 5
+        if (name === "done") return 6
+        if (name === "review") return 7
         return 0
     }
 
@@ -165,6 +166,7 @@ ApplicationWindow {
                     Text { text: bridge.tr("작업", bridge.uiLanguage); color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 11; font.letterSpacing: 0.8; Layout.leftMargin: 8; Layout.bottomMargin: 7 }
                     NavButton { Layout.fillWidth: true; text: bridge.tr("새 작업", bridge.uiLanguage); selected: bridge.screen === "home"; enabled: !bridge.busy; onClicked: bridge.showScreen("home") }
                     NavButton { Layout.fillWidth: true; text: bridge.tr("실행 중", bridge.uiLanguage); selected: bridge.screen === "running"; enabled: bridge.busy || bridge.screen === "running"; onClicked: bridge.showScreen("running") }
+                    NavButton { Layout.fillWidth: true; text: bridge.tr("작업 큐", bridge.uiLanguage) + "  " + bridge.queuePendingCount; selected: bridge.screen === "queue"; enabled: true; onClicked: bridge.showScreen("queue") }
                     NavButton { Layout.fillWidth: true; text: bridge.tr("번역 검토", bridge.uiLanguage); visible: bridge.reviewItems.length > 0; selected: bridge.screen === "review"; enabled: !bridge.busy; onClicked: bridge.showScreen("review") }
                     NavButton { Layout.fillWidth: true; text: bridge.tr("이전 작업", bridge.uiLanguage); selected: bridge.screen === "jobs"; enabled: !bridge.busy; onClicked: bridge.showScreen("jobs") }
                     Text { text: bridge.tr("시스템", bridge.uiLanguage); color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 11; font.letterSpacing: 0.8; Layout.leftMargin: 8; Layout.topMargin: 16; Layout.bottomMargin: 7 }
@@ -191,6 +193,7 @@ ApplicationWindow {
 
                 Item { NewJobPage { anchors.fill: parent; anchors.leftMargin: pages.sideMargin; anchors.rightMargin: pages.sideMargin; anchors.topMargin: pages.topGap; anchors.bottomMargin: pages.bottomGap } }
                 Item { RunningPage { anchors.fill: parent; anchors.leftMargin: pages.sideMargin; anchors.rightMargin: pages.sideMargin; anchors.topMargin: pages.topGap; anchors.bottomMargin: pages.bottomGap } }
+                Item { QueuePage { anchors.fill: parent; anchors.leftMargin: pages.sideMargin; anchors.rightMargin: pages.sideMargin; anchors.topMargin: pages.topGap; anchors.bottomMargin: pages.bottomGap } }
                 Item { JobsPage { anchors.fill: parent; anchors.leftMargin: pages.sideMargin; anchors.rightMargin: pages.sideMargin; anchors.topMargin: pages.topGap; anchors.bottomMargin: pages.bottomGap } }
                 Item { DiagnosticPage { anchors.fill: parent; anchors.leftMargin: pages.sideMargin; anchors.rightMargin: pages.sideMargin; anchors.topMargin: pages.topGap; anchors.bottomMargin: pages.bottomGap } }
                 Item { SettingsPage { anchors.fill: parent; anchors.leftMargin: pages.sideMargin; anchors.rightMargin: pages.sideMargin; anchors.topMargin: pages.topGap; anchors.bottomMargin: pages.bottomGap } }

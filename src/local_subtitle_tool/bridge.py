@@ -80,6 +80,14 @@ from .translator import (
 )
 
 _logger = get_logger("bridge")
+# Files accepted when videos are dropped onto the new-job page.
+DROPPED_VIDEO_SUFFIXES = frozenset(
+    {
+        ".mp4", ".mkv", ".mov", ".avi", ".wmv", ".m4v", ".webm", ".ts", ".m2ts", ".flv",
+        ".mpg", ".mpeg",
+    }
+)
+DROP_REASON_LINES = 3
 # Review reasons the app writes itself. Unlike a model's note they follow the screen
 # language.
 _APP_REVIEW_REASONS = frozenset({UNTRANSLATED_REASON, UNCONFIRMED_OMISSION_REASON})
@@ -1311,11 +1319,60 @@ class AppBridge(QObject):
         if selected:
             self._set_video_path(selected)
 
-    @Slot(str)
-    def acceptDroppedUrl(self, value: str) -> None:
-        url = QUrl(value)
-        path = url.toLocalFile() if url.isLocalFile() else value
-        self._set_video_path(path)
+    @Slot(list)
+    def enqueueDroppedVideos(self, values: list) -> None:
+        """Put dropped videos on the queue, in the order they arrive.
+
+        Each one gets the translation settings on screen, a title from its file name and
+        its own output folder (or the folder the user chose). The form is not changed.
+        """
+
+        if self._busy or self._resume_settings_mode or not values:
+            return
+        chosen_dir = "" if self._output_dir_auto else self._output_dir
+        added = 0
+        skipped: list[tuple[str, str]] = []
+        for value in values:
+            url = QUrl(str(value))
+            path = Path(url.toLocalFile() if url.isLocalFile() else str(value))
+            if path.suffix.lower() not in DROPPED_VIDEO_SUFFIXES or not path.is_file():
+                skipped.append((path.name or str(value), "영상 파일이 아닙니다."))
+                continue
+            try:
+                self._queue.add(self._dropped_config(path.resolve(), chosen_dir))
+            except (OSError, ValueError, QueueStoreError) as exc:
+                skipped.append((path.name, str(exc)))
+                continue
+            added += 1
+        total = len(self._queue.items)
+        if skipped:
+            lines = [
+                f"영상 {added}개를 큐에 추가하고 {len(skipped)}개는 넣지 못했습니다. "
+                f"현재 {total}/{MAX_QUEUE_ITEMS}개입니다."
+            ]
+            lines += [f"{name}: {reason}" for name, reason in skipped[:DROP_REASON_LINES]]
+            if len(skipped) > DROP_REASON_LINES:
+                lines.append(f"그 밖에 {len(skipped) - DROP_REASON_LINES}개")
+            self._notify("\n".join(lines))
+        else:
+            self._notify(
+                f"영상 {added}개를 놓은 순서대로 큐에 추가했습니다. "
+                f"현재 {total}/{MAX_QUEUE_ITEMS}개입니다."
+            )
+        if added:
+            self.queueChanged.emit()
+            self.formChanged.emit()
+            self.stateChanged.emit()
+
+    def _dropped_config(self, video: Path, chosen_dir: str) -> JobConfig:
+        # Parts of one work can infer the same title; the full file name keeps them apart.
+        titles = [infer_title(video), " ".join(video.stem.split())[:60].rstrip()]
+        for title in dict.fromkeys(titles):
+            folder = Path(chosen_dir) if chosen_dir else video.parent / safe_file_stem(title)
+            config = self.buildConfig(video_path=video, code=title, output_dir=folder)
+            if not self._queue.output_taken(config):
+                break
+        return config
 
     @Slot()
     def chooseOutput(self) -> None:
@@ -1346,10 +1403,19 @@ class AppBridge(QObject):
             self._file_meta = "영상을 찾을 수 없습니다."
         self.formChanged.emit()
 
-    def buildConfig(self) -> JobConfig:
-        if not Path(self._video_path).is_file():
+    def buildConfig(
+        self,
+        *,
+        video_path: Path | None = None,
+        code: str | None = None,
+        output_dir: Path | None = None,
+    ) -> JobConfig:
+        """The job described by the form; the arguments replace its per-video fields."""
+
+        video = video_path or Path(self._video_path)
+        if not video.is_file():
             raise ValueError("입력 영상을 선택하십시오.")
-        if not self._output_dir:
+        if output_dir is None and not self._output_dir:
             raise ValueError("출력 폴더를 선택하십시오.")
         if self._diarization_enabled and not self._diarization_ready:
             raise ValueError(
@@ -1358,9 +1424,9 @@ class AppBridge(QObject):
             )
         compute_type = "int8" if self._accelerator == "cpu" else "auto"
         return JobConfig(
-            video_path=Path(self._video_path),
-            code=self._code,
-            output_dir=Path(self._output_dir),
+            video_path=video,
+            code=self._code if code is None else code,
+            output_dir=output_dir or Path(self._output_dir),
             provider=self._provider,
             model=self._model,
             reasoning_effort=self._reasoning,

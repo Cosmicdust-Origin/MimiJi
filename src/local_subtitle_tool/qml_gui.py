@@ -7,7 +7,7 @@ import threading
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, QUrl
+from PySide6.QtCore import QCoreApplication, QSettings, QUrl
 from PySide6.QtGui import QFont, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -16,6 +16,9 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from .app_logging import get_logger, setup_logging
 from .appinfo import APP_ID, APP_NAME, APP_VERSION
 from .bridge import AppBridge
+from .diagnostics import app_data_dir
+from .i18n import translate
+from .single_instance import AlreadyRunning, acquire_instance_lock
 
 _logger = get_logger("gui")
 
@@ -43,6 +46,25 @@ def _show_error(title: str, message: str, log_path: Path | None) -> None:
         QMessageBox.critical(None, title, detail)
     except Exception:  # pragma: no cover - last-resort reporting only
         _logger.exception("오류 창을 표시하지 못했습니다.")
+
+
+ALREADY_RUNNING_TITLE = "MimiJi가 이미 실행 중입니다"
+ALREADY_RUNNING_MESSAGE = (
+    "열려 있는 MimiJi 창을 사용하십시오. 창이 보이지 않으면 작업 표시줄을 확인하십시오. "
+    "다른 버전을 실행하려면 열려 있는 창을 먼저 종료하십시오."
+)
+
+
+def _show_already_running() -> None:
+    language = str(QSettings(APP_ID, APP_ID).value("ui/language", "ko"))
+    try:
+        QMessageBox.information(
+            None,
+            translate(ALREADY_RUNNING_TITLE, language),
+            translate(ALREADY_RUNNING_MESSAGE, language),
+        )
+    except Exception:  # pragma: no cover - last-resort reporting only
+        _logger.exception("안내 창을 표시하지 못했습니다.")
 
 
 def _install_exception_hooks(log_path: Path | None) -> None:
@@ -105,6 +127,13 @@ def run_gui() -> int:
     if icon_path.is_file():
         app.setWindowIcon(QIcon(str(icon_path)))
     _install_exception_hooks(log_path)
+    # Before AppBridge: loading the queue already changes what another window is running.
+    try:
+        instance_lock = acquire_instance_lock(app_data_dir())
+    except AlreadyRunning:
+        _logger.warning("이미 실행 중인 MimiJi 창이 있어 시작하지 않습니다.")
+        _show_already_running()
+        return 0
     try:
         bridge = AppBridge()
         engine = create_engine(bridge)
@@ -118,5 +147,6 @@ def run_gui() -> int:
     app.aboutToQuit.connect(bridge.shutdown)
     exit_code = app.exec()
     del engine
+    instance_lock.unlock()
     _logger.info("GUI를 종료합니다. 종료 코드=%s", exit_code)
     return int(exit_code)

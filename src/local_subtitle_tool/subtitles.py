@@ -24,6 +24,7 @@ from .core import (
     normalize_translation_profile,
 )
 from .languages import LANGUAGES, direction
+from .refusals import REFUSAL_REASON
 from .repetition import collapse_repeats
 
 KANA_PATTERN = re.compile(r"[\u3040-\u30ff\u31f0-\u31ff]")
@@ -486,6 +487,16 @@ def _translation_metrics_text(config: JobConfig) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _refusal_line(decisions: list[dict[str, Any]]) -> str:
+    """Report line for refused dialogue; absent when there is none."""
+
+    count = sum(
+        item.get("action") == "omitted" and item.get("reason") == REFUSAL_REASON
+        for item in decisions
+    )
+    return f"- 그중 모델이 번역을 거절한 대사 수: {count}\n" if count else ""
+
+
 def _report_text(
     *,
     config: JobConfig,
@@ -522,7 +533,7 @@ def _report_text(
 - 최종 큐 수: {final_cues}
 - 미매핑 수: {unmapped}
 - 제외 수: {omitted}
-- 검토 필요 수: {review}
+{_refusal_line(decisions)}- 검토 필요 수: {review}
 - 겹침 수: {values.get("overlaps", 0)}
 - 역전 수: {values.get("reversals", 0)}
 - 타임코드 불일치 수: {values.get("timing_mismatches", 0)}

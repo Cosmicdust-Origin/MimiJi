@@ -31,6 +31,20 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def _video_key(config: JobConfig) -> tuple[str, str]:
+    return str(config.video_path).casefold(), config.language_pair
+
+
+def _output_key(config: JobConfig) -> tuple[str, str, str]:
+    # Directions added in 0.11.0 write their own file names, so they can share an
+    # output folder and title with another subtitle language.
+    return (
+        str(config.output_dir).casefold(),
+        config.code.casefold(),
+        config.direction.identity_suffix,
+    )
+
+
 @dataclass(slots=True)
 class QueueItem:
     item_id: str
@@ -170,26 +184,20 @@ class JobQueue:
     def pending_count(self) -> int:
         return sum(item.status != QueueItemStatus.COMPLETED for item in self.items)
 
+    def output_taken(self, config: JobConfig) -> bool:
+        """Whether a queued job already writes the result files ``config`` would."""
+
+        key = _output_key(config)
+        return any(_output_key(item.job_config()) == key for item in self.items)
+
     def add(self, config: JobConfig) -> QueueItem:
         if len(self.items) >= MAX_QUEUE_ITEMS:
             raise QueueStoreError(f"작업 큐에는 최대 {MAX_QUEUE_ITEMS}개까지 넣을 수 있습니다.")
-        def video_key(value: JobConfig) -> tuple[str, str]:
-            return str(value.video_path).casefold(), value.language_pair
-
-        # Directions added in 0.11.0 write their own file names, so they can share an
-        # output folder and title with another subtitle language.
-        def output_key(value: JobConfig) -> tuple[str, str, str]:
-            return (
-                str(value.output_dir).casefold(),
-                value.code.casefold(),
-                value.direction.identity_suffix,
-            )
-
         for item in self.items:
             queued = item.job_config()
-            if video_key(queued) == video_key(config):
+            if _video_key(queued) == _video_key(config):
                 raise QueueStoreError("같은 영상과 언어 방향의 작업이 이미 작업 큐에 있습니다.")
-            if output_key(queued) == output_key(config):
+            if _output_key(queued) == _output_key(config):
                 raise QueueStoreError(
                     "같은 출력 폴더와 작품 제목을 사용하는 작업이 이미 큐에 있습니다."
                 )

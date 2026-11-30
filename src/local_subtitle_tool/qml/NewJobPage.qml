@@ -8,6 +8,23 @@ import "components"
 Item {
     id: root
 
+    // Videos can be dropped anywhere on the page.
+    DropArea {
+        id: dropArea
+        objectName: "videoDropArea"
+        anchors.fill: parent
+        enabled: !bridge.busy && !bridge.resumeSettingsMode
+        onDropped: drop => {
+            const videos = []
+            for (let index = 0; index < drop.urls.length; index++)
+                videos.push(drop.urls[index].toString())
+            if (videos.length > 0) {
+                drop.accept(Qt.CopyAction)
+                bridge.enqueueDroppedVideos(videos)
+            }
+        }
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
@@ -120,7 +137,7 @@ Item {
                         spacing: 6
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: bridge.tr("영상을 끌어 놓거나 파일을 선택합니다.", bridge.uiLanguage)
+                            text: bridge.tr("영상을 끌어 놓으면 바로 큐에 추가합니다.", bridge.uiLanguage)
                             color: Theme.ink
                             font.family: Theme.family
                             font.pixelSize: 14
@@ -128,19 +145,17 @@ Item {
                         }
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: bridge.tr("현재 파일을 교체해도 기존 작업 데이터는 임의로 삭제하지 않습니다.", bridge.uiLanguage)
+                            text: bridge.tr("여러 개도 놓은 순서대로 추가하며, 지금의 번역 설정을 적용합니다.", bridge.uiLanguage)
                             color: Theme.inkFaint
                             font.family: Theme.family
                             font.pixelSize: 12
                         }
-                    }
-                    DropArea {
-                        id: dropArea
-                        anchors.fill: parent
-                        enabled: !bridge.busy && !bridge.resumeSettingsMode
-                        onDropped: drop => {
-                            if (drop.urls.length > 0)
-                                bridge.acceptDroppedUrl(drop.urls[0].toString())
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: bridge.tr("여기를 누르면 파일 하나를 선택합니다.", bridge.uiLanguage)
+                            color: Theme.inkFaint
+                            font.family: Theme.family
+                            font.pixelSize: 12
                         }
                     }
                     MouseArea {

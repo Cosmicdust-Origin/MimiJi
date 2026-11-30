@@ -238,6 +238,8 @@ ApplicationWindow {
         target: bridge
         function onNotification(message) {
             noticeText.text = message
+            // Longer messages (a list of files that were not queued) stay longer.
+            noticeTimer.interval = Math.min(12000, 4200 + Math.max(0, message.length - 60) * 50)
             notice.opacity = 1
             noticeTimer.restart()
         }

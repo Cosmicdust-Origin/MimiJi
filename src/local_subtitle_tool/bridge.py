@@ -292,6 +292,9 @@ class AppBridge(QObject):
         self._output_dir = ""
         # True while the output folder is the automatic <video folder>/<title>.
         self._output_dir_auto = True
+        # True only for a folder the user picked or typed on this form. A folder loaded
+        # with an earlier job belongs to that job and is not used for other videos.
+        self._output_dir_chosen = False
         self._file_meta = "영상을 선택하지 않았습니다."
         self._provider = str(self._settings.value("translation/provider", "codex"))
         self._model = str(
@@ -432,7 +435,8 @@ class AppBridge(QObject):
 
     @outputDir.setter
     def outputDir(self, value: str) -> None:
-        self._output_dir_auto = not value.strip()
+        self._output_dir_chosen = bool(value.strip())
+        self._output_dir_auto = not self._output_dir_chosen
         normalized = value.strip()
         if normalized != self._output_dir:
             self._output_dir = normalized
@@ -1329,7 +1333,7 @@ class AppBridge(QObject):
 
         if self._busy or self._resume_settings_mode or not values:
             return
-        chosen_dir = "" if self._output_dir_auto else self._output_dir
+        chosen_dir = self._output_dir if self._output_dir_chosen else ""
         added = 0
         skipped: list[tuple[str, str]] = []
         for value in values:
@@ -1392,7 +1396,7 @@ class AppBridge(QObject):
         self._video_path = str(path.resolve()) if path and path.exists() else normalized
         if path and path.is_file():
             self._code = infer_title(path)
-            if not self._output_dir:
+            if not self._output_dir_chosen:
                 self._output_dir_auto = True
             self._refresh_auto_output_dir()
             try:
@@ -2208,6 +2212,7 @@ class AppBridge(QObject):
         self._code = config.code
         self._output_dir = str(config.output_dir)
         self._output_dir_auto = False
+        self._output_dir_chosen = False
         self._provider = config.provider
         self._model = config.model
         self._reasoning = config.reasoning_effort
@@ -2525,6 +2530,7 @@ class AppBridge(QObject):
         self._term_hints = ""
         self._output_dir = ""
         self._output_dir_auto = True
+        self._output_dir_chosen = False
         self._file_meta = "영상을 선택하지 않았습니다."
         self._last_error = ""
 

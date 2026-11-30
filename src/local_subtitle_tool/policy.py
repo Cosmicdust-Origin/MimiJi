@@ -56,6 +56,70 @@ def _normalize(text: str) -> str:
 
 _NORMALIZED_GENERIC_PHRASES = {_normalize(item) for item in _GENERIC_PHRASES}
 
+# English has its own version, so a change to these rules re-transcribes English videos
+# only. POLICY_VERSION is part of every language's fingerprint and stays untouched.
+ENGLISH_POLICY_VERSION = "en-v1"
+# Video outros that Whisper invents over silence or music.
+_ENGLISH_OUTRO_PHRASES = (
+    "thanks for watching",
+    "thank you for watching",
+    "thanks so much for watching",
+    "thank you so much for watching",
+    "please subscribe",
+    "please subscribe to my channel",
+    "subscribe to my channel",
+    "like and subscribe",
+    "please like and subscribe",
+    "like comment and subscribe",
+    "please like comment and subscribe",
+    "don't forget to subscribe",
+    "don't forget to like and subscribe",
+    "see you in the next video",
+    "i'll see you in the next video",
+    "i will see you in the next video",
+)
+# Also common Whisper filler, but ordinary speech too: never enough on their own. They
+# need the same silence evidence as any phrase in should_drop_segment.
+_ENGLISH_EVERYDAY_PHRASES = ("thank you", "thank you very much", "thanks")
+# "Subtitles by ..." credits end with an arbitrary name, so a list cannot hold them.
+_ENGLISH_CREDIT = re.compile(
+    r"(?:subtitles?|subtitling|captions?|captioned|transcripts?|transcription|"
+    r"transcribed|translation|translated)"
+    r"(?:\s+(?:made|provided|created|done))?\s+by\b[^.!?]{0,60}[.!?\s]*",
+    re.IGNORECASE,
+)
+# A looping clause counts from this many words ("I don't know" x3 is real speech).
+_ENGLISH_REPEAT_MIN_WORDS = 5
+
+
+def english_words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+(?:'[a-z0-9]+)*", text.casefold().replace("’", "'"))
+
+
+def _split_into_phrases(words: list[str], phrases: tuple[str, ...]) -> bool:
+    """Whether ``words`` is exactly a run of whole ``phrases``."""
+
+    options = [phrase.split() for phrase in phrases]
+    reachable = {0}
+    for start in range(len(words)):
+        if start not in reachable:
+            continue
+        for option in options:
+            if words[start : start + len(option)] == option:
+                reachable.add(start + len(option))
+    return bool(words) and len(words) in reachable
+
+
+def _is_english_filler(text: str, *, everyday: bool) -> bool:
+    """Outro or credit text; with ``everyday``, plain thanks also count."""
+
+    if _ENGLISH_CREDIT.fullmatch(text.strip()) or "amara.org" in text.casefold():
+        return True
+    words = english_words(text)
+    if not _split_into_phrases(words, _ENGLISH_OUTRO_PHRASES + _ENGLISH_EVERYDAY_PHRASES):
+        return False
+    return everyday or not _split_into_phrases(words, _ENGLISH_EVERYDAY_PHRASES)
+
 _CLAUSE_SEPARATOR = re.compile(r"[、,，。．.!！?？…~〜]+")
 _RESCUE_REPEAT_MIN_CHARS = 10
 _RESCUE_REPEAT_COUNT = 3
@@ -64,14 +128,19 @@ _RESCUE_DEGENERATE_WORD_SECONDS = 8.0
 _RESCUE_MAX_CHARACTERS_PER_SECOND = 30.0
 
 
-def is_generic_phrase(text: str) -> bool:
+def is_generic_phrase(
+    text: str, language: str | None = None, *, everyday: bool = True
+) -> bool:
     """Return whether text consists only of known Whisper outro filler.
 
     The replacement pass also catches combinations such as a viewing-thanks line
     followed by ``次の動画でお会いしましょう`` without having to enumerate every
-    punctuation variant.
+    punctuation variant. English matches whole words; ``everyday=False`` leaves out
+    phrases people really say ("thank you").
     """
 
+    if language == "en":
+        return _is_english_filler(text, everyday=everyday)
     candidate = _normalize(text)
     if not candidate:
         return False
@@ -83,17 +152,31 @@ def is_generic_phrase(text: str) -> bool:
     return not remainder
 
 
-def _has_long_phrase_loop(text: str) -> bool:
-    clauses = [
-        _normalize(item)
-        for item in _CLAUSE_SEPARATOR.split(text)
-        if _normalize(item)
-    ]
+def _has_long_phrase_loop(text: str, language: str | None = None) -> bool:
+    if language == "en":
+        # Joined word lists, so length is counted in words rather than characters.
+        clauses = [
+            " ".join(english_words(item))
+            for item in _CLAUSE_SEPARATOR.split(text)
+            if english_words(item)
+        ]
+    else:
+        clauses = [
+            _normalize(item)
+            for item in _CLAUSE_SEPARATOR.split(text)
+            if _normalize(item)
+        ]
+
+    def long_enough(clause: str) -> bool:
+        if language == "en":
+            return len(clause.split()) >= _ENGLISH_REPEAT_MIN_WORDS
+        return len(clause) >= _RESCUE_REPEAT_MIN_CHARS
+
     run = 1
     for index in range(1, len(clauses)):
         if clauses[index] == clauses[index - 1]:
             run += 1
-            if run >= _RESCUE_REPEAT_COUNT and len(clauses[index]) >= _RESCUE_REPEAT_MIN_CHARS:
+            if run >= _RESCUE_REPEAT_COUNT and long_enough(clauses[index]):
                 return True
         else:
             run = 1
@@ -129,7 +212,9 @@ def _has_degenerate_word_timing(segment: Mapping[str, Any], text: str) -> bool:
     return False
 
 
-def rescue_hallucination_reason(segment: Mapping[str, Any]) -> str | None:
+def rescue_hallucination_reason(
+    segment: Mapping[str, Any], *, language: str | None = None
+) -> str | None:
     """Return a deterministic rejection reason for an impossible rescue result.
 
     These guards apply only to the no-VAD rescue pass. Ordinary VAD transcription is
@@ -141,16 +226,18 @@ def rescue_hallucination_reason(segment: Mapping[str, Any]) -> str | None:
     text = str(segment.get("text", "")).strip()
     if not text:
         return "empty"
-    if is_generic_phrase(text):
+    if is_generic_phrase(text, language, everyday=language != "en"):
         return "generic_phrase"
-    if _has_long_phrase_loop(text):
+    if _has_long_phrase_loop(text, language):
         return "repetition"
     if _has_degenerate_word_timing(segment, text):
         return "word_timing"
     return None
 
 
-def should_drop_segment(segment: Mapping[str, Any], text: str | None = None) -> bool:
+def should_drop_segment(
+    segment: Mapping[str, Any], text: str | None = None, *, language: str | None = None
+) -> bool:
     """Return whether a raw segment is a high-confidence generic hallucination.
 
     Requires a known generic phrase and either a high no-speech probability, or a
@@ -159,9 +246,9 @@ def should_drop_segment(segment: Mapping[str, Any], text: str | None = None) -> 
     """
 
     raw_text = str(text if text is not None else segment.get("text", ""))
-    if rescue_hallucination_reason({**segment, "text": raw_text}) is not None:
+    if rescue_hallucination_reason({**segment, "text": raw_text}, language=language) is not None:
         return True
-    if not is_generic_phrase(raw_text):
+    if not is_generic_phrase(raw_text, language):
         return False
     try:
         no_speech = float(segment.get("no_speech_prob", -1.0))
@@ -195,9 +282,11 @@ def decode_options() -> dict[str, Any]:
 
 __all__ = [
     "DEFAULT_VAD_PARAMETERS",
+    "ENGLISH_POLICY_VERSION",
     "POLICY_SOURCE",
     "POLICY_VERSION",
     "decode_options",
+    "english_words",
     "is_generic_phrase",
     "rescue_hallucination_reason",
     "should_drop_segment",

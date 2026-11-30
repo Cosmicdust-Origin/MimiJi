@@ -25,8 +25,9 @@ from .core import (
     normalize_translation_profile,
     translation_profile,
 )
+from .languages import UNTRANSLATED_REASON, untranslated_english
 from .languages import direction as get_direction
-from .policy import rescue_hallucination_reason, should_drop_segment
+from .policy import is_generic_phrase, rescue_hallucination_reason, should_drop_segment
 from .providers import (
     ProviderCancelled,
     ProviderError,
@@ -35,6 +36,7 @@ from .providers import (
     get_provider,
     provider_user_message,
 )
+from .translation_prompts import neutral_schema, system_instructions
 
 ProgressCallback = Callable[[str], None]
 ProgressValueCallback = Callable[[float | None, str], None]
@@ -111,6 +113,13 @@ OMIT_CODES: dict[str, str] = {
     "hallucination": "무음 환각·상투어",
     "endcard": "엔드카드 상투어",
 }
+# Review reason written by the app when a one-line re-request ends in an omission that
+# the checks do not allow. (It names a hallucination, so rescue lines carrying it stay
+# out of the automatic approval path.)
+UNCONFIRMED_OMISSION_REASON = (
+    "모델은 말이 없는 소리나 환각으로 보고 생략하려 했지만, 자동으로 삭제할 근거가 "
+    "부족합니다. 확인한 뒤 채택·수정·삭제하십시오."
+)
 # Codes that claim "no words were spoken": checked against the raw text.
 VOCAL_OMIT_CODES = frozenset({"moan", "breath", "laugh", "noise"})
 _VOCAL_CHARACTERS = set(
@@ -195,6 +204,8 @@ def _mirror_schema(schema: dict[str, Any]) -> dict[str, Any]:
 
 
 TRANSLATION_SCHEMA_KO_JA: dict[str, Any] = _mirror_schema(TRANSLATION_SCHEMA)
+# Every direction added in 0.11.0 shares one language-neutral response shape.
+TRANSLATION_SCHEMA_NEUTRAL: dict[str, Any] = neutral_schema(TRANSLATION_SCHEMA)
 
 MERGE_POLISH_SCHEMA: dict[str, Any] = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -259,6 +270,8 @@ MERGE_VERIFY_SCHEMA: dict[str, Any] = {
 
 
 def _schema_for(language_pair: str) -> dict[str, Any]:
+    if not get_direction(language_pair).legacy:
+        return TRANSLATION_SCHEMA_NEUTRAL
     return TRANSLATION_SCHEMA_KO_JA if language_pair == "ko-ja" else TRANSLATION_SCHEMA
 
 
@@ -401,21 +414,45 @@ def _extreme_repetition(segment: dict[str, Any]) -> bool:
     return bool(_CHARACTER_RUN.search(str(segment.get("text", ""))))
 
 
-def _is_vocalization(text: str) -> bool:
+# English wordless sounds. Latin letters also spell words, so whole tokens must match.
+_ENGLISH_VOCAL_TOKEN = re.compile(
+    r"a+h+|a{2,}h*|o+h+|o{2,}h*|u+h+|u+m+|e+h+|e+r+m*|h*m{2,}|h+m+|(?:ha){1,}h?|"
+    r"(?:he){2,}h?|he+h+|u+g+h+|a+r+g+h+|a+w+|o+w+|ph+e+w+|sh{2,}|w+h+e+w+"
+)
+# These sound similar but answer or ask something ("yes", "what?"), so they are words.
+_ENGLISH_VOCAL_ANSWER = re.compile(r"\b(?:uh[-\s]?huh|m+[-\s]?h+m+|nuh[-\s]?uh|uh[-\s]?uh|huh)\b")
+ENGLISH_LAUGH_NOTATIONS = frozenset(
+    f"{left}{word}{right}"
+    for word in ("laughs", "laughing", "laughter", "chuckles", "chuckling")
+    for left, right in (("(", ")"), ("[", "]"))
+)
+
+
+def _is_english_vocalization(text: str) -> bool:
+    lowered = text.casefold()
+    if _ENGLISH_VOCAL_ANSWER.search(lowered):
+        return False
+    tokens = re.findall(r"[^\W_]+", lowered)
+    return bool(text.strip()) and all(_ENGLISH_VOCAL_TOKEN.fullmatch(item) for item in tokens)
+
+
+def _is_vocalization(text: str, source: str | None = None) -> bool:
     """True when the raw text has no words: only moans, breaths and punctuation."""
 
+    if source == "en":
+        return _is_english_vocalization(text)
     stripped = "".join(text.split())
     return bool(stripped) and all(character in _VOCAL_CHARACTERS for character in stripped)
 
 
-def _low_confidence(segment: dict[str, Any]) -> bool:
+def _low_confidence(segment: dict[str, Any], source: str | None = None) -> bool:
     def number(key: str, default: float) -> float:
         try:
             return float(segment.get(key, default))
         except (TypeError, ValueError):
             return default
 
-    if _is_vocalization(str(segment.get("text", ""))):
+    if _is_vocalization(str(segment.get("text", "")), source):
         return False
     return (
         number("avg_logprob", 0.0) < LOW_CONFIDENCE_LOGPROB
@@ -439,13 +476,13 @@ _RESCUE_REVIEW_RISK_MARKERS = (
 
 
 def _safe_for_automatic_review_accept(
-    segment: dict[str, Any], reason: str | None
+    segment: dict[str, Any], reason: str | None, source: str | None = None
 ) -> bool:
     """Keep questionable rescue text out of the 60-second automatic approval path."""
 
     if not segment.get("rescue"):
         return True
-    if should_drop_segment(segment) or _low_confidence(segment):
+    if should_drop_segment(segment, language=source) or _low_confidence(segment, source):
         return False
     note = str(reason or "")
     return not any(marker in note for marker in _RESCUE_REVIEW_RISK_MARKERS)
@@ -456,8 +493,8 @@ def _log(callback: ProgressCallback | None, message: str) -> None:
         callback(message)
 
 
-def _auto_omit(segment: dict[str, Any]) -> bool:
-    return should_drop_segment(segment)
+def _auto_omit(segment: dict[str, Any], source: str | None = None) -> bool:
+    return should_drop_segment(segment, language=source)
 
 
 def _segment_view(segment: dict[str, Any]) -> dict[str, Any]:
@@ -488,7 +525,19 @@ def _make_prompt(
     direction: str = "ja-ko",
     terms: list[str] | None = None,
 ) -> str:
+    spec = get_direction(direction)
     reverse = direction == "ko-ja"
+    # Payload keys: fix list, corrected source and translation in previous_review.
+    if reverse:
+        required_key, fixed_key, target_key = "ko_fix_required_raw_ids", "ko_fixed", "ja"
+    elif spec.legacy:
+        required_key, fixed_key, target_key = "ja_fix_required_raw_ids", "ja_fixed", "ko"
+    else:
+        required_key, fixed_key, target_key = (
+            "source_fix_required_raw_ids",
+            "source_fixed",
+            "translation",
+        )
     index_by_id = {int(item["id"]): index for index, item in enumerate(all_segments)}
     target_start = index_by_id[target_ids[0]]
     target_end = index_by_id[target_ids[-1]] + 1
@@ -499,8 +548,10 @@ def _make_prompt(
     payload: dict[str, Any] = {
         "work_code": code,
         "target_raw_ids": target_ids,
-        ("ko_fix_required_raw_ids" if reverse else "ja_fix_required_raw_ids"): [
-            raw_id for raw_id in target_ids if raw_id in by_id and _low_confidence(by_id[raw_id])
+        required_key: [
+            raw_id
+            for raw_id in target_ids
+            if raw_id in by_id and _low_confidence(by_id[raw_id], spec.source)
         ],
         "context_segments": context,
         "note": (
@@ -512,7 +563,10 @@ def _make_prompt(
         payload["previous_register_summary"] = register_summary
     if terms:
         payload["glossary_terms"] = terms
-    instructions = SYSTEM_INSTRUCTIONS_KO_JA if reverse else SYSTEM_INSTRUCTIONS
+    if not spec.legacy:
+        instructions = system_instructions(spec)
+    else:
+        instructions = SYSTEM_INSTRUCTIONS_KO_JA if reverse else SYSTEM_INSTRUCTIONS
     if terms:
         instructions += "\n" + GLOSSARY_INSTRUCTIONS
     if previous_review is not None:
@@ -520,8 +574,8 @@ def _make_prompt(
         payload["previous_review"] = [
             {
                 "raw_id": raw_id,
-                ("ko_fixed" if reverse else "ja_fixed"): str(item.get("ja_fixed") or ""),
-                ("ja" if reverse else "ko"): str(item.get("ko") or ""),
+                fixed_key: str(item.get("ja_fixed") or ""),
+                target_key: str(item.get("ko") or ""),
                 "reason": str(item.get("reason") or ""),
             }
             for raw_id, item in sorted(previous_review.items())
@@ -1088,6 +1142,7 @@ class _RunContext:
     register_summary: str | None = None
     held_streak: int = 0
     direction: str = "ja-ko"
+    terms: tuple[str, ...] = ()
 
 
 _ACTIVE_RUN: ContextVar[_RunContext | None] = ContextVar("mimiji_active_run", default=None)
@@ -1132,8 +1187,13 @@ def _check_item(raw_item: object) -> dict[str, Any]:
     return item
 
 
-def _canonical_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    """Korean-to-Japanese response keys mapped to the internal (source, target) names."""
+def _canonical_payload(payload: dict[str, Any], pair: str = "ko-ja") -> dict[str, Any]:
+    """Response keys of ``pair`` mapped to the internal (source, target) names."""
+
+    # (translation key, source-fix list, source-fix key)
+    target_key, fix_list, fix_key = (
+        ("ja", "ko_fixes", "ko") if pair == "ko-ja" else ("text", "source_fixes", "text")
+    )
 
     def rows(key: str) -> list[dict[str, Any]]:
         value = payload.get(key)
@@ -1141,34 +1201,42 @@ def _canonical_payload(payload: dict[str, Any]) -> dict[str, Any]:
 
     result = dict(payload)
     result["translations"] = [
-        {"raw_id": item.get("raw_id"), "ko": item.get("ja")} for item in rows("translations")
+        {"raw_id": item.get("raw_id"), "ko": item.get(target_key)}
+        for item in rows("translations")
     ]
+    result.pop(fix_list, None)
     result["ja_fixes"] = [
-        {"raw_id": item.get("raw_id"), "ja": item.get("ko")} for item in rows("ko_fixes")
+        {"raw_id": item.get("raw_id"), "ja": item.get(fix_key)} for item in rows(fix_list)
     ]
     result["review"] = [
-        {"raw_id": item.get("raw_id"), "ko": item.get("ja"), "note": item.get("note")}
+        {"raw_id": item.get("raw_id"), "ko": item.get(target_key), "note": item.get("note")}
         for item in rows("review")
     ]
-    result.pop("ko_fixes", None)
     return result
 
 
 def _expand_compact(
-    payload: dict[str, Any], expected_ids: list[int]
+    payload: dict[str, Any],
+    expected_ids: list[int],
+    *,
+    refused_omission_as_review: bool = False,
 ) -> tuple[dict[str, Any], set[int], list[str]]:
     """Turn a compact response into internal per-raw_id items.
 
     Returns the internal payload, raw_ids that must be re-requested (suspicious
     omission, missing required ja_fix, Japanese residue in ko) and problem texts.
+    With ``refused_omission_as_review`` a suspicious omission becomes a review item
+    instead: the line is not dropped, and there is nothing to ask again.
     """
 
     context = _ACTIVE_RUN.get()
     segments = (context.segments_by_id if context else None) or {}
     pair = context.direction if context else "ja-ko"
-    if pair == "ko-ja":
-        payload = _canonical_payload(payload)
-    residue = get_direction(pair).residue
+    if pair != "ja-ko":
+        payload = _canonical_payload(payload, pair)
+    spec = get_direction(pair)
+    source, residue = spec.source, spec.residue
+    terms = context.terms if context else ()
     problems: list[str] = []
     rejected: set[int] = set()
 
@@ -1201,27 +1269,37 @@ def _expand_compact(
             continue
         ko = str(entry.get("ko") or "").strip()
         segment = segments.get(raw_id)
-        if segment is not None and _low_confidence(segment) and raw_id not in ja_fixes:
+        if segment is not None and _low_confidence(segment, source) and raw_id not in ja_fixes:
             rejected.add(raw_id)
+            fix_list = {"ja-ko": "ja_fixes", "ko-ja": "ko_fixes"}.get(pair, "source_fixes")
             problems.append(
-                f"raw_id {raw_id}는 인식 신뢰도가 낮아 "
-                f"{'ko_fixes' if pair == 'ko-ja' else 'ja_fixes'}에 보정문이 필요합니다."
+                f"raw_id {raw_id}는 인식 신뢰도가 낮아 {fix_list}에 보정문이 필요합니다."
             )
-        if residue.search(ko):
+        if residue is not None and residue.search(ko):
             rejected.add(raw_id)
-            problems.append(
-                f"raw_id {raw_id}의 ja에 한글이 남아 있습니다."
-                if pair == "ko-ja"
-                else f"raw_id {raw_id}의 ko에 일본어 가나나 한자가 남아 있습니다."
-            )
+            if not spec.legacy:
+                problems.append(
+                    f"raw_id {raw_id}의 text에 {spec.source_name} 문자가 남아 있습니다."
+                )
+            elif pair == "ko-ja":
+                problems.append(f"raw_id {raw_id}의 ja에 한글이 남아 있습니다.")
+            else:
+                problems.append(f"raw_id {raw_id}의 ko에 일본어 가나나 한자가 남아 있습니다.")
+        # English that may not have been translated goes to review: rejecting it
+        # would hold the whole batch over a title or a quoted phrase.
+        suspect = (
+            source == "en"
+            and bool(ko)
+            and untranslated_english(raw_text(raw_id), ko, spec.target, terms)
+        )
         items.append(
             {
                 "raw_id": raw_id,
                 "ja_fixed": ja_fixes.get(raw_id) or raw_text(raw_id) or ko,
                 "ko": ko,
-                "action": "translated",
-                "merge_with_previous": raw_id in merges,
-                "reason": None,
+                "action": "review" if suspect else "translated",
+                "merge_with_previous": raw_id in merges and not suspect,
+                "reason": UNTRANSLATED_REASON if suspect else None,
                 "register_note": None,
             }
         )
@@ -1238,8 +1316,9 @@ def _expand_compact(
                 except (TypeError, ValueError):
                     vocal_no_speech = 0.0
                 suspicious = bool(segment) and not (
-                    _is_vocalization(text)
+                    _is_vocalization(text, source)
                     or text in LAUGH_NOTATIONS
+                    or (source == "en" and text.casefold() in ENGLISH_LAUGH_NOTATIONS)
                     or vocal_no_speech >= 0.5
                 )
             elif code in {"hallucination", "endcard"}:
@@ -1248,13 +1327,26 @@ def _expand_compact(
                 except (TypeError, ValueError):
                     no_speech = 0.0
                 suspicious = bool(segment) and not (
-                    should_drop_segment(segment)
+                    should_drop_segment(segment, language=source)
                     or no_speech >= 0.5
-                    or _is_generic(text)
+                    or _is_generic(text, source)
                     or _is_repetition_loop(segments, raw_id)
                 )
             else:
                 suspicious = True
+            if suspicious and refused_omission_as_review and code in OMIT_CODES:
+                items.append(
+                    {
+                        "raw_id": raw_id,
+                        "ja_fixed": ja_fixes.get(raw_id) or text,
+                        "ko": "",
+                        "action": "review",
+                        "merge_with_previous": False,
+                        "reason": UNCONFIRMED_OMISSION_REASON,
+                        "register_note": None,
+                    }
+                )
+                continue
             if suspicious:
                 rejected.add(raw_id)
                 problems.append(
@@ -1313,12 +1405,18 @@ def _is_repetition_loop(segments: dict[int, dict[str, Any]], raw_id: int) -> boo
     return run >= 3
 
 
-def _is_generic(text: str) -> bool:
+def _is_generic(text: str, source: str | None = None) -> bool:
+    if source == "en":
+        # "Thank you" alone is ordinary speech; only an outro or credit proves itself.
+        return is_generic_phrase(text, "en", everyday=False)
     return should_drop_segment({"text": text, "no_speech_prob": 1.0, "end": 0.0})
 
 
 def _partition_items(
-    payload: dict[str, Any], expected_ids: list[int]
+    payload: dict[str, Any],
+    expected_ids: list[int],
+    *,
+    refused_omission_as_review: bool = False,
 ) -> tuple[dict[int, dict[str, Any]], list[str]]:
     """Split a response into individually valid items and a list of problems.
 
@@ -1329,7 +1427,9 @@ def _partition_items(
     rejected: set[int] = set()
     compact_problems: list[str] = []
     if "translations" in payload:
-        payload, rejected, compact_problems = _expand_compact(payload, expected_ids)
+        payload, rejected, compact_problems = _expand_compact(
+            payload, expected_ids, refused_omission_as_review=refused_omission_as_review
+        )
     items = payload.get("items")
     if not isinstance(items, list):
         return {}, ["응답의 items가 배열이 아닙니다."]
@@ -1445,6 +1545,7 @@ def _request_items(
     force_new_session: bool = False,
     request_timeout: int | None = None,
     max_transient_attempts: int | None = None,
+    review_request: bool = False,
 ) -> list[dict[str, Any]]:
     """Run one provider request with bounded retries and partial INVALID_OUTPUT repair.
 
@@ -1454,6 +1555,10 @@ def _request_items(
     or ProviderCancelled like before.
     """
 
+    # A one-line re-request has no accepted line, so no repair request can follow: a
+    # refused omission could only be asked again unchanged. The line is already under
+    # review, so it simply stays there.
+    refused_omission_as_review = review_request and len(expected_ids) == 1
     context = _ACTIVE_RUN.get()
     sessions = context.sessions if context else None
     phase = context.phase if context else None
@@ -1554,7 +1659,11 @@ def _request_items(
             if not valid:
                 payload = call(prompt, expected_ids, attempt, "initial")
                 notify("구조 검증 중")
-                valid, problems = _partition_items(payload, expected_ids)
+                valid, problems = _partition_items(
+                    payload,
+                    expected_ids,
+                    refused_omission_as_review=refused_omission_as_review,
+                )
             rounds = 0
             while True:
                 missing = [raw_id for raw_id in expected_ids if raw_id not in valid]
@@ -1776,6 +1885,15 @@ def _merge_polish_prompt(
         "glossary_terms": config.terms,
         "groups": groups,
     }
+    # The Japanese example stays for the directions that always had it.
+    duplicate_conclusion_rule = (
+        "4. raw_id별 번역이 같은 결론을 두 번 말하면 하나의 자연스러운 종결로 "
+        "합치십시오. 예: '〜って話。その話ですよね？'는 '〜って話ですよね？'처럼 "
+        "경계에서 중복된 결론을 제거하십시오."
+        if direction.legacy
+        else "4. raw_id별 번역이 같은 결론을 두 번 말하면 하나의 자연스러운 종결로 "
+        "합쳐 경계에서 중복된 결론을 제거하십시오."
+    )
     return "\n".join(
         [
             "귀하는 직접 번역이 끝난 병합 자막의 문장 경계만 교정하는 전문 번역자입니다.",
@@ -1788,9 +1906,7 @@ def _merge_polish_prompt(
             "3. raw_id 경계 때문에 반복된 주어·말머리·지시어·종결 표현만 문장 전체에 맞게 "
             "정리하고, 비의미적 머뭇거림은 자연스럽게 정리하십시오. 태도·강조 기능이 있으면 "
             "보존하십시오.",
-            "4. raw_id별 번역이 같은 결론을 두 번 말하면 하나의 자연스러운 종결로 "
-            "합치십시오. 예: '〜って話。その話ですよね？'는 '〜って話ですよね？'처럼 "
-            "경계에서 중복된 결론을 제거하십시오.",
+            duplicate_conclusion_rule,
             "5. 일반적인 근접어로 핵심 동작을 뭉개지 말고 initial_target의 구체적인 의미를 "
             "유지하십시오.",
             "6. 앞뒤 context는 말투와 연결을 판단하는 용도이며 번역 결과에 합치지 마십시오.",
@@ -1810,6 +1926,13 @@ def _merge_verify_prompt(config: JobConfig, groups: list[dict[str, Any]]) -> str
         "language_direction": config.direction.label,
         "groups": groups,
     }
+    boundary_rule = (
+        "6. 같은 결론을 반복하는 '〜って話。その話ですよね？' 같은 경계 중복이 "
+        "남아 있지 않습니다. 남아 있으면 boundary_natural=false와 accepted=false입니다."
+        if config.direction.legacy
+        else "6. 같은 결론을 반복하는 경계 중복이 남아 있지 않습니다. 남아 있으면 "
+        "boundary_natural=false와 accepted=false입니다."
+    )
     return "\n".join(
         [
             "귀하는 병합 자막 교정 결과의 독립적인 의미 보존 검증자입니다.",
@@ -1823,8 +1946,7 @@ def _merge_verify_prompt(config: JobConfig, groups: list[dict[str, Any]]) -> str
             "4. 행위자, 대상, 수혜자, 방향, 부착·분리, 상태 변화, 부정과 양태가 보존되었습니다.",
             "5. 목표 언어 문장으로 더 자연스럽고, raw_id 경계에서 생긴 반복이나 비문만 "
             "정리했습니다.",
-            "6. 같은 결론을 반복하는 '〜って話。その話ですよね？' 같은 경계 중복이 "
-            "남아 있지 않습니다. 남아 있으면 boundary_natural=false와 accepted=false입니다.",
+            boundary_rule,
             "하나라도 확신할 수 없으면 accepted=false로 하고 reason에 구체적으로 적으십시오.",
             "",
             "입력 데이터:",
@@ -2038,7 +2160,19 @@ def _polish_merged_cues(
                         reason=note,
                         processed_at=processed_at,
                     )
-                elif not candidate or residue.search(candidate):
+                elif (
+                    not candidate
+                    or (residue is not None and residue.search(candidate))
+                    or (
+                        config.direction.source == "en"
+                        and untranslated_english(
+                            record["source_text"],
+                            candidate,
+                            config.direction.target,
+                            config.terms,
+                        )
+                    )
+                ):
                     record.update(
                         status="rejected",
                         polished_target=candidate,
@@ -2593,7 +2727,20 @@ def pending_review_items(config: JobConfig) -> list[dict[str, Any]]:
                     "auto_accept_safe": (
                         kind == "review"
                         and _safe_for_automatic_review_accept(
-                            segment, str(decision.get("reason") or "").strip()
+                            segment,
+                            str(decision.get("reason") or "").strip(),
+                            config.direction.source,
+                        )
+                        # Judged on the tentative line itself: a later review round
+                        # replaces the app's reason with the model's note.
+                        and not (
+                            config.direction.source == "en"
+                            and untranslated_english(
+                                str(segment.get("text", "")),
+                                str((resolution or decision).get("ko") or ""),
+                                config.direction.target,
+                                config.terms,
+                            )
                         )
                     ),
                 }
@@ -2651,13 +2798,17 @@ def _korean_problem(ko_value: str, language_pair: str = "ja-ko") -> str | None:
     spec = get_direction(language_pair)
     if not ko_value:
         return f"{spec.target_name} 번역이 비어 있습니다."
-    if spec.residue.search(ko_value):
+    if spec.residue is not None and spec.residue.search(ko_value):
+        if not spec.legacy:
+            return f"{spec.target_name} 번역에 {spec.source_name} 문자가 남아 있습니다."
         return (
             "일본어 번역에 한글이 남아 있습니다."
             if language_pair == "ko-ja"
             else "한국어 번역에 일본어 가나나 한자가 남아 있습니다."
         )
     if any(marker in ko_value for marker in FORBIDDEN_MARKERS):
+        if not spec.legacy:
+            return f"{spec.target_name} 번역에 검토 표식을 넣을 수 없습니다."
         return "한국어 번역에 검토 표식을 넣을 수 없습니다."
     return None
 
@@ -2787,7 +2938,11 @@ def retry_review_item(
     )
     retry_token = _ACTIVE_RUN.set(
         _RunContext(
-            sessions=None, phase=None, segments_by_id=by_id, direction=config.language_pair
+            sessions=None,
+            phase=None,
+            segments_by_id=by_id,
+            direction=config.language_pair,
+            terms=tuple(config.terms),
         )
     )
     try:
@@ -2803,6 +2958,7 @@ def retry_review_item(
             output_path=paths.batches_dir / f"user_retry_{raw_id:06d}_provider_output.json",
             cancel_event=cancel_event,
             progress=progress,
+            review_request=True,
         )
     finally:
         _ACTIVE_RUN.reset(retry_token)
@@ -2996,6 +3152,7 @@ def _recover_review_items(
                         checkpoint_key=fingerprint,
                         request_timeout=_review_request_timeout(config),
                         max_transient_attempts=1,
+                        review_request=True,
                     )
                 except ProviderError as exc:
                     if exc.kind in {
@@ -3137,8 +3294,10 @@ def translate(
     translatable: list[dict[str, Any]] = []
     for segment in segments:
         raw_id = int(segment["id"])
-        if _auto_omit(segment):
-            rescue_reason = rescue_hallucination_reason(segment)
+        if _auto_omit(segment, config.direction.source):
+            rescue_reason = rescue_hallucination_reason(
+                segment, language=config.direction.source
+            )
             decisions_by_id[raw_id] = {
                 "raw_id": raw_id,
                 "ja_fixed": str(segment.get("text", "")).strip(),
@@ -3190,6 +3349,7 @@ def translate(
         phase=progress_phase,
         segments_by_id=segment_by_id,
         direction=config.language_pair,
+        terms=tuple(config.terms),
     )
     # Lane 0 is the main context; extra lanes get their own session and summary.
     lanes = [run_context] + [
@@ -3198,6 +3358,7 @@ def translate(
             phase=None,
             segments_by_id=segment_by_id,
             direction=config.language_pair,
+            terms=tuple(config.terms),
         )
         for index in range(1, max(1, parallel_batches))
     ]

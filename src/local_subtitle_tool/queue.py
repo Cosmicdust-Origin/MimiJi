@@ -173,13 +173,23 @@ class JobQueue:
     def add(self, config: JobConfig) -> QueueItem:
         if len(self.items) >= MAX_QUEUE_ITEMS:
             raise QueueStoreError(f"작업 큐에는 최대 {MAX_QUEUE_ITEMS}개까지 넣을 수 있습니다.")
-        video_key = str(config.video_path).casefold()
-        output_key = (str(config.output_dir).casefold(), config.code.casefold())
+        def video_key(value: JobConfig) -> tuple[str, str]:
+            return str(value.video_path).casefold(), value.language_pair
+
+        # Directions added in 0.11.0 write their own file names, so they can share an
+        # output folder and title with another subtitle language.
+        def output_key(value: JobConfig) -> tuple[str, str, str]:
+            return (
+                str(value.output_dir).casefold(),
+                value.code.casefold(),
+                value.direction.identity_suffix,
+            )
+
         for item in self.items:
             queued = item.job_config()
-            if str(queued.video_path).casefold() == video_key:
-                raise QueueStoreError("같은 영상이 이미 작업 큐에 있습니다.")
-            if (str(queued.output_dir).casefold(), queued.code.casefold()) == output_key:
+            if video_key(queued) == video_key(config):
+                raise QueueStoreError("같은 영상과 언어 방향의 작업이 이미 작업 큐에 있습니다.")
+            if output_key(queued) == output_key(config):
                 raise QueueStoreError(
                     "같은 출력 폴더와 작품 제목을 사용하는 작업이 이미 큐에 있습니다."
                 )

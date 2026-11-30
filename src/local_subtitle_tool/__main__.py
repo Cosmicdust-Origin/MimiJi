@@ -8,6 +8,7 @@ from pathlib import Path
 from .appinfo import APP_NAME, APP_VERSION
 from .core import JobConfig, JobPaths, load_json
 from .jobs import JobRegistry
+from .languages import DEFAULT_DIRECTION, DIRECTIONS
 from .preflight import diagnose
 from .providers import get_provider
 from .subtitles import build_and_validate
@@ -34,9 +35,9 @@ def _add_job_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--language-pair",
-        choices=["ja-ko", "ko-ja"],
-        default="ja-ko",
-        help="ja-ko: 일본어 음성 → 한국어 자막, ko-ja: 한국어 음성 → 일본어 자막",
+        choices=list(DIRECTIONS),
+        default=DEFAULT_DIRECTION,
+        help="<음성 언어>-<자막 언어>. ja=일본어, ko=한국어, en=영어 (예: en-ko)",
     )
     parser.add_argument(
         "--speed-mode",

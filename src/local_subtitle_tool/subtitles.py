@@ -23,6 +23,7 @@ from .core import (
     load_json,
     normalize_translation_profile,
 )
+from .languages import LANGUAGES, direction
 from .repetition import collapse_repeats
 
 KANA_PATTERN = re.compile(r"[\u3040-\u30ff\u31f0-\u31ff]")
@@ -162,6 +163,27 @@ def _japanese_split_point(clean: str, limit: int) -> int:
     return min(len(clean) - 1, max(1, round(target)))
 
 
+def _wrap_english(text: str, limit: int = 42) -> str:
+    """At most two lines, broken between words near the middle (after punctuation)."""
+
+    clean = re.sub(r"\s+", " ", text).strip()
+    spaces = [index for index, char in enumerate(clean) if char == " "]
+    if len(clean) <= limit or not spaces:
+        return clean
+    middle = len(clean) / 2
+
+    def score(index: int) -> tuple[bool, float]:
+        too_long = max(index, len(clean) - index - 1) > limit
+        punctuation_bonus = 6 if clean[index - 1] in ",.;:!?" else 0
+        return too_long, abs(index - middle) - punctuation_bonus
+
+    split = min(spaces, key=score)
+    return f"{clean[:split]}\n{clean[split + 1 :]}"
+
+
+_WRAPPERS = {"ja": _wrap_japanese, "ko": _wrap_korean, "en": _wrap_english}
+
+
 def _write_tsv(path: Path, headers: list[str], rows: list[list[Any]]) -> None:
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer, delimiter="\t", lineterminator="\n")
@@ -180,8 +202,9 @@ def group_translated_decisions(
     """Build the exact translated raw-id groups later used as subtitle cues."""
 
     # Internally ``ja`` is the source-language line and ``ko`` the translation.
-    reverse = language_pair == "ko-ja"
-    source_joiner, target_joiner = (" ", "") if reverse else ("", " ")
+    spec = direction(language_pair)
+    source_joiner = LANGUAGES[spec.source].joiner
+    target_joiner = LANGUAGES[spec.target].joiner
     by_id = {int(item["id"]): item for item in segments}
     groups: list[dict[str, Any]] = []
     for decision in decisions:
@@ -263,10 +286,8 @@ def _build_cues(
     language_pair: str = "ja-ko",
     polishes: dict[tuple[int, ...], dict[str, Any]] | None = None,
 ) -> list[Cue]:
-    reverse = language_pair == "ko-ja"
-    wrap_source, wrap_target = (
-        (_wrap_korean, _wrap_japanese) if reverse else (_wrap_japanese, _wrap_korean)
-    )
+    spec = direction(language_pair)
+    wrap_source, wrap_target = _WRAPPERS[spec.source], _WRAPPERS[spec.target]
     groups = group_translated_decisions(
         segments,
         decisions,
@@ -345,12 +366,23 @@ def validate_srt_pair(
     duration: float | None = None,
     language_pair: str = "ja-ko",
 ) -> ValidationResult:
-    """Check a (source SRT, translated SRT) pair; ``ja``/``ko`` name source/target."""
+    """Check a (source SRT, translated SRT) pair; ``ja``/``ko`` name source/target.
 
-    from .languages import direction
+    English left in a translation is not checked here: it cannot be told apart from
+    names with certainty, so the translator sends suspects to review instead.
+    """
 
-    reverse = language_pair == "ko-ja"
-    residue_pattern = direction(language_pair).residue
+    spec = direction(language_pair)
+    residue_pattern = spec.residue
+    # The Korean junk patterns and the "잘 자" check were written for Japanese to
+    # Korean. Directions added in 0.11.0 only reject cues made of dots, so that a
+    # correct translation is never blocked by a check meant for another language.
+    if spec.key == "ja-ko":
+        junk_patterns = JUNK_PATTERNS
+    elif spec.legacy:
+        junk_patterns = ()
+    else:
+        junk_patterns = JUNK_PATTERNS[:1]
     ja_cues = parse_srt(ja_path)
     ko_cues = parse_srt(ko_path)
     timing_mismatches = abs(len(ja_cues) - len(ko_cues))
@@ -373,7 +405,7 @@ def validate_srt_pair(
                 r"(?<![가-힣])잘\s+자(?:요|렴)?(?=$|[\s.,!?…~\"'”’])",
                 ko_text,
             )
-            if not reverse and goodnight and "おやすみ" not in normalized_ja:
+            if spec.key == "ja-ko" and goodnight and "おやすみ" not in normalized_ja:
                 goodnight_false_positives += 1
         if end <= start:
             reversals += 1
@@ -381,11 +413,11 @@ def validate_srt_pair(
             overlaps += 1
         if duration is not None and end > duration + 0.05:
             duration_overruns += 1
-        if residue_pattern.search(ko_text):
+        if residue_pattern is not None and residue_pattern.search(ko_text):
             japanese_residue += 1
         if any(marker in ko_text for marker in FORBIDDEN_MARKERS):
             forbidden_markers += 1
-        if not reverse and any(pattern.search(ko_text.strip()) for pattern in JUNK_PATTERNS):
+        if any(pattern.search(ko_text.strip()) for pattern in junk_patterns):
             junk_fragments += 1
 
     ok = not any(
@@ -832,9 +864,16 @@ def build_and_validate(config: JobConfig) -> ValidationResult:
     for stale in (staged_ja, staged_ko):
         stale.unlink(missing_ok=True)
 
+    # The older column names say "ja" and "ko"; newer directions use neutral ones.
+    raw_column, fixed_column, target_column = (
+        ("raw_ja", "ja_fixed", "ko")
+        if config.direction.legacy
+        else ("raw_text", "text_fixed", "translation")
+    )
     _write_tsv(
         staged_review,
-        ["raw_id", "start", "end", "raw_ja", "ja_fixed", "ko", "reason", "register_note"],
+        ["raw_id", "start", "end", raw_column, fixed_column, target_column, "reason",
+         "register_note"],
         [
             [
                 item["raw_id"],
@@ -851,7 +890,7 @@ def build_and_validate(config: JobConfig) -> ValidationResult:
     )
     _write_tsv(
         staged_omitted,
-        ["raw_id", "start", "end", "raw_ja", "reason", "source"],
+        ["raw_id", "start", "end", raw_column, "reason", "source"],
         [
             [
                 item["raw_id"],

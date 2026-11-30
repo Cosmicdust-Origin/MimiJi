@@ -115,7 +115,7 @@ Item {
                                 Layout.preferredWidth: 280
                                 spacing: 4
                                 Text { text: modelData.code; color: Theme.ink; font.family: Theme.family; font.pixelSize: 16; font.weight: Font.DemiBold }
-                                Text { Layout.fillWidth: true; text: modelData.file_name; color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 11; elide: Text.ElideMiddle }
+                                Text { Layout.fillWidth: true; text: modelData.direction_label + " · " + modelData.file_name; color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 11; elide: Text.ElideMiddle }
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true

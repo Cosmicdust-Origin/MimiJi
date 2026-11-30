@@ -1,19 +1,22 @@
 # MimiJi
 
-일본어 영상에서 한국어 자막을, 한국어 영상에서 일본어 자막을 만드는 Windows 데스크톱 앱입니다. 음성 인식(전사)은 내 PC의 GPU에서
-처리하고, 번역은 내가 구독 중인 ChatGPT(Codex CLI) 또는 Claude(Claude Code) 계정으로 합니다.
-API 키를 쓰지 않으며, 앱은 로그인 정보를 저장하지 않습니다.
+일본어, 한국어, 영어 영상에서 이 세 언어 중 다른 언어의 자막을 만드는 Windows 데스크톱 앱입니다.
+음성 인식(전사)은 내 PC의 GPU에서 처리하고, 번역은 내가 구독 중인 ChatGPT(Codex CLI) 또는
+Claude(Claude Code) 계정으로 합니다. API 키를 쓰지 않으며, 앱은 로그인 정보를 저장하지 않습니다.
 
-*MimiJi is a Windows desktop app that turns Japanese video into Korean subtitles (and Korean video into Japanese subtitles). The interface is available in Korean and Japanese. Speech is
-transcribed locally with faster-whisper large-v3 on your NVIDIA GPU; translation runs through
-the official Codex CLI (ChatGPT subscription) or Claude Code (Claude subscription) you are
-already signed in to. No API keys, no server, nothing uploaded except the transcript text you
-send to the translation model.*
+*MimiJi is a Windows desktop app that makes subtitles between Japanese, Korean and English video
+(all six directions). The interface is available in Korean and Japanese. Speech is transcribed
+locally with faster-whisper large-v3 on your NVIDIA GPU; translation runs through the official
+Codex CLI (ChatGPT subscription) or Claude Code (Claude subscription) you are already signed in
+to. No API keys, no server, nothing uploaded except the transcript text you send to the
+translation model.*
 
 ## 무엇을 하나요
 
 - 영상 → 전사(30초 구간 체크포인트, 끊겨도 이어하기) → 번역 → SRT 자막과 작업 보고서.
-  언어 방향은 일본어 → 한국어, 한국어 → 일본어 중에서 고릅니다.
+- 새 작업 화면에서 원본 언어와 자막 언어를 각각 일본어·한국어·영어 중에서 고릅니다. 한쪽에서
+  다른 쪽 언어를 고르면 두 언어가 서로 바뀝니다. 일본어↔한국어는 오래 써 온 방향이고, 영어가 들어간
+  네 방향은 0.11.0에서 추가되어 실제 영상으로 품질을 재는 작업이 아직 남아 있습니다.
 - 화면 언어는 오른쪽 위 토글로 한국어와 日本語 중에서 고릅니다.
 - 용어·고유명사 힌트를 적으면 전사와 번역이 그 표기로 맞춰집니다.
 - 음성 감지(VAD)가 배경음이나 큰 목소리에 묻힌 작은 대사를 놓치지 않도록, 전사 결과의 소리 있는
@@ -151,6 +154,9 @@ py -3.14 -m local_subtitle_tool run `
   --speed-mode fast
 ```
 
+언어 방향은 `--language-pair <원본 언어>-<자막 언어>`로 정합니다. `ja-ko`(기본값), `ko-ja`,
+`ja-en`, `en-ja`, `ko-en`, `en-ko`를 쓸 수 있습니다.
+
 `fast`는 Codex CLI에서만 지원합니다. Claude를 선택할 때는 `--speed-mode standard`를
 사용해야 합니다.
 
@@ -160,6 +166,21 @@ CUDA를 사용할 수 없는 컴퓨터에서 CPU 전사를 명시적으로 허�
 ```powershell
   --accelerator cpu --compute-type int8
 ```
+
+## 영어가 들어간 방향
+
+- 같은 영상을 여러 자막 언어로 만들 수 있고, 작업 큐에도 함께 넣을 수 있습니다. 영어가 들어간 방향은
+  작업 폴더와 결과 파일 이름에 방향이 붙어(예: `제목_en-ko_final_ko.srt`) 서로의 작업과 결과를
+  덮어쓰지 않습니다. 방향마다 전사를 따로 합니다. 일→한과 한→일의 파일 이름은 이전과 같습니다.
+- 영어 → 일본어·한국어에서는 고유명사와 약어의 알파벳을 그대로 둘 수 있습니다. 대신 번역되지 않은
+  영어로 보이는 줄은 검토 화면으로 보내며, 60초 자동 채택에서 제외합니다. 이름이나 인용문이라면 직접
+  채택하면 됩니다. 이 판정은 추정이라 놓치거나 잘못 잡을 수 있습니다.
+- 영어 자막은 단어 사이에서 최대 두 줄로 나눕니다. 자막 구간 자체를 쪼개지는 않으므로 긴 대사는 한 줄이
+  42자를 넘을 수 있습니다.
+- **이전 버전과 함께 쓸 때:** 0.11.0과 이전 버전은 같은 앱 데이터(`%LOCALAPPDATA%\MimiJi`)를
+  씁니다. 영어가 들어간 작업을 하나라도 만들면 0.10.1 이전 버전은 이전 작업 목록과 작업 큐를 읽지
+  못하고 기존 방향의 작업도 시작하지 못합니다. 되돌아갈 가능성이 있으면 영어 작업을 만들기 전에
+  그 폴더의 `jobs.json`과 `queue.json`을 백업해 두십시오. 두 버전을 동시에 실행하지 마십시오.
 
 ## 선택형 화자 분리
 

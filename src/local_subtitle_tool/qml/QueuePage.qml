@@ -147,7 +147,7 @@ Item {
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: modelData.file_name
+                                    text: modelData.direction_label + " · " + modelData.file_name
                                     color: Theme.inkFaint
                                     font.family: Theme.family
                                     font.pixelSize: 11

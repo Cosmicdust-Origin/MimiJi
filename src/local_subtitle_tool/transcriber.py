@@ -30,10 +30,12 @@ from .diarization import (
 from .model_manager import inspect_model_cache
 from .policy import (
     DEFAULT_VAD_PARAMETERS,
+    ENGLISH_POLICY_VERSION,
     POLICY_SOURCE,
     POLICY_VERSION,
     _normalize,
     decode_options,
+    english_words,
     rescue_hallucination_reason,
 )
 from .preflight import check_cpu_runtime, check_cuda, probe_media
@@ -224,6 +226,8 @@ def _settings_fingerprint(
             payload["hotwords"] = hotwords
         if rescue_decode is _CURRENT_RESCUE_DECODE:
             payload["rescue_decode"] = "direct-gap-triggered-window-context-no-hotwords-v6"
+    if language == "en":
+        payload["english_policy"] = ENGLISH_POLICY_VERSION
     text = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -310,10 +314,26 @@ def _is_term_echo(text: str, terms: tuple[str, ...] | list[str]) -> bool:
     return not re.sub(r"[\W_]+", "", rest)
 
 
+def _same_english_line(first: str, second: str) -> bool:
+    """The same English line heard twice, possibly with a word more or less."""
+
+    shorter, longer = sorted((english_words(first), english_words(second)), key=len)
+    if not shorter:
+        return False
+    if shorter == longer:
+        return True
+    return (
+        len(shorter) >= 3
+        and len(shorter) / len(longer) >= RESCUE_DUPLICATE_TEXT_RATIO
+        and f" {' '.join(shorter)} " in f" {' '.join(longer)} "
+    )
+
+
 def _rescue_reject_reason(
     segment: dict[str, Any],
     kept: list[dict[str, Any]],
     terms: tuple[str, ...] | list[str] = (),
+    language: str | None = None,
 ) -> str | None:
     """Why a whole-window (no VAD) segment is dropped, or None to keep it."""
 
@@ -322,7 +342,9 @@ def _rescue_reject_reason(
     text = str(segment.get("text", "")).strip()
     if not text:
         return "empty"
-    deterministic_reason = rescue_hallucination_reason({**segment, "rescue": True})
+    deterministic_reason = rescue_hallucination_reason(
+        {**segment, "rescue": True}, language=language
+    )
     if deterministic_reason is not None:
         return deterministic_reason
     if _is_term_echo(text, terms):
@@ -353,6 +375,11 @@ def _rescue_reject_reason(
     for other in kept:
         other_text = _normalize(str(other.get("text", "")))
         if not other_text or abs(float(other["start"]) - start) > RESCUE_DUPLICATE_SECONDS:
+            continue
+        if language == "en":
+            # Whole words: "I know" is not part of "I knowingly".
+            if _same_english_line(text, str(other.get("text", ""))):
+                return "duplicate"
             continue
         # The same line heard twice, possibly with a word more or less
         # ("어디 가셨지?" / "쌤이 어디 가셨지?").
@@ -1187,7 +1214,9 @@ def transcribe(
                             span.start <= candidate_start < span.end for span in rescue_spans
                         ):
                             continue
-                        reason = _rescue_reject_reason(candidate, kept, config.terms)
+                        reason = _rescue_reject_reason(
+                            candidate, kept, config.terms, config.direction.source
+                        )
                         if reason:
                             dropped[reason] = dropped.get(reason, 0) + 1
                             continue

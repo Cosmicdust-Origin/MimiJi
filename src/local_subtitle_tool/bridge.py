@@ -49,7 +49,7 @@ from .installers import (
     open_official_page,
 )
 from .jobs import JobRecord, JobRegistry
-from .languages import DIRECTIONS, direction
+from .languages import DIRECTIONS, LANGUAGES, UNTRANSLATED_REASON, direction
 from .model_manager import default_model_cache_dir, download_model, inspect_model_cache
 from .providers import (
     ProviderError,
@@ -66,6 +66,7 @@ from .queue import (
 from .subtitles import ValidationResult, build_and_validate
 from .transcriber import TranscriptionCancelled, transcribe
 from .translator import (
+    UNCONFIRMED_OMISSION_REASON,
     TranslationCancelled,
     TranslationPartialError,
     TranslationReviewRequired,
@@ -79,6 +80,9 @@ from .translator import (
 )
 
 _logger = get_logger("bridge")
+# Review reasons the app writes itself. Unlike a model's note they follow the screen
+# language.
+_APP_REVIEW_REASONS = frozenset({UNTRANSLATED_REASON, UNCONFIRMED_OMISSION_REASON})
 # Values that are content (file names, paths, transcript text, model notes), not UI text.
 _UNTRANSLATED_KEYS = frozenset(
     {
@@ -591,6 +595,40 @@ class AppBridge(QObject):
     def _raw_languagePairLabels(self) -> list[str]:
         return [item.label for item in DIRECTIONS.values()]
 
+    # The new job screen picks the video language and the subtitle language
+    # separately; both are stored as one ``languagePair``.
+    @Property(list, constant=True)
+    def languageCodes(self) -> list[str]:
+        return list(LANGUAGES)
+
+    @Property(list, notify=languageChanged)
+    def languageNames(self) -> list[str]:
+        return self._t_list(self._raw_languageNames())
+
+    def _raw_languageNames(self) -> list[str]:
+        return [item.name for item in LANGUAGES.values()]
+
+    @Property(str, notify=formChanged)
+    def formSourceLanguage(self) -> str:
+        return direction(self._language_pair).source
+
+    @formSourceLanguage.setter
+    def formSourceLanguage(self, value: str) -> None:
+        current = direction(self._language_pair)
+        # Choosing the other box's language swaps the two.
+        target = current.source if value == current.target else current.target
+        self.languagePair = f"{value}-{target}"
+
+    @Property(str, notify=formChanged)
+    def formTargetLanguage(self) -> str:
+        return direction(self._language_pair).target
+
+    @formTargetLanguage.setter
+    def formTargetLanguage(self, value: str) -> None:
+        current = direction(self._language_pair)
+        source = current.target if value == current.source else current.source
+        self.languagePair = f"{source}-{value}"
+
     def _shown_direction(self):
         config = self._review_config or self._active_config
         return config.direction if config is not None else direction(self._language_pair)
@@ -780,10 +818,11 @@ class AppBridge(QObject):
     def reviewItems(self) -> list[dict[str, Any]]:
         items = self._t_list(self._raw_reviewItems())
         # A model note ("reason" of a review item) is content and stays as written, but
-        # the reason of a held batch is the app's own sentence around the model's reply.
+        # the reason of a held batch is the app's own sentence around the model's reply,
+        # and so are the app's own review reasons.
         return [
             {**item, "reason": self._t(item.get("reason", ""))}
-            if item.get("kind") == "held"
+            if item.get("kind") == "held" or item.get("reason") in _APP_REVIEW_REASONS
             else item
             for item in items
         ]
@@ -1068,6 +1107,7 @@ class AppBridge(QObject):
                     "position": index + 1,
                     "code": config.code,
                     "file_name": config.video_path.name,
+                    "direction_label": config.direction.label,
                     "output_dir": str(config.output_dir),
                     "profile": (
                         f"{config.provider} · {config.model} · "
@@ -1871,7 +1911,11 @@ class AppBridge(QObject):
     @Property(str, notify=reviewChanged)
     def reviewJobKey(self) -> str:
         config = self._review_config
-        return f"{config.output_dir}|{config.code}" if config else ""
+        if config is None:
+            return ""
+        # Drafts typed on the review screen belong to one subtitle language.
+        suffix = config.direction.identity_suffix
+        return f"{config.output_dir}|{config.code}" + (f"|{suffix}" if suffix else "")
 
     @Slot()
     def finishReview(self) -> None:
@@ -1937,6 +1981,7 @@ class AppBridge(QObject):
         return {
             **summary,
             "file_name": record.video_path.name,
+            "direction_label": record.job_config().direction.label,
             "stage_title": progress,
             "stage_detail": stage,
             "elapsed_text": _format_duration(record.active_elapsed_seconds),
@@ -2518,9 +2563,10 @@ class AppBridge(QObject):
             if error is not None:
                 self._notify(f"다시 번역하지 못했습니다: {error}")
             elif isinstance(result, dict) and result.get("action") == "review":
-                self._notify(
-                    f"모델이 여전히 판단을 보류했습니다: {result.get('reason') or ''}"
-                )
+                reason = str(result.get("reason") or "")
+                if reason in _APP_REVIEW_REASONS:
+                    reason = self._t(reason)  # the app's own note, not the model's
+                self._notify(f"모델이 여전히 판단을 보류했습니다: {reason}")
             else:
                 self._notify("다시 번역한 결과를 저장했습니다.")
             self.loadReviewItems()

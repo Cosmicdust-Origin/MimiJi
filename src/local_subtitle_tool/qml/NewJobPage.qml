@@ -225,13 +225,29 @@ Item {
                     columnSpacing: 16
                     rowSpacing: 0
 
-                    Text { text: bridge.tr("언어", bridge.uiLanguage); color: Theme.inkSoft; font.family: Theme.family; font.pixelSize: 12 }
-                    ChoiceBox {
+                    Text { text: bridge.tr("원본 → 자막", bridge.uiLanguage); color: Theme.inkSoft; font.family: Theme.family; font.pixelSize: 12 }
+                    RowLayout {
                         Layout.fillWidth: true
-                        model: bridge.languagePairLabels
-                        currentIndex: Math.max(0, bridge.languagePairOptions.indexOf(bridge.languagePair))
-                        enabled: !bridge.busy && !bridge.resumeSettingsMode
-                        onActivated: index => bridge.languagePair = bridge.languagePairOptions[index]
+                        spacing: 10
+                        ChoiceBox {
+                            objectName: "sourceLanguageBox"
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 100
+                            model: bridge.languageNames
+                            currentIndex: Math.max(0, bridge.languageCodes.indexOf(bridge.formSourceLanguage))
+                            enabled: !bridge.busy && !bridge.resumeSettingsMode
+                            onActivated: index => bridge.formSourceLanguage = bridge.languageCodes[index]
+                        }
+                        Text { text: "→"; color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 14 }
+                        ChoiceBox {
+                            objectName: "targetLanguageBox"
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 100
+                            model: bridge.languageNames
+                            currentIndex: Math.max(0, bridge.languageCodes.indexOf(bridge.formTargetLanguage))
+                            enabled: !bridge.busy && !bridge.resumeSettingsMode
+                            onActivated: index => bridge.formTargetLanguage = bridge.languageCodes[index]
+                        }
                     }
                     Text { text: bridge.tr("제공자", bridge.uiLanguage); color: Theme.inkSoft; font.family: Theme.family; font.pixelSize: 12 }
                     ChoiceBox {

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mimiji"
 dynamic = ["version"]
-description = "Windows desktop app that makes Korean subtitles from Japanese video: local faster-whisper transcription, translation through the Codex or Claude Code CLI"
+description = "Windows desktop app that makes subtitles between Japanese, Korean and English video: local faster-whisper transcription, translation through the Codex or Claude Code CLI"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

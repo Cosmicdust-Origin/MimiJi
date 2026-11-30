@@ -123,7 +123,7 @@ Item {
                 Text {
                     Layout.fillWidth: true
                     visible: bridge.reviewUnsafeAutoAcceptCount > 0
-                    text: bridge.tr("음성 근거가 불확실한 누락 복구 전사 ", bridge.uiLanguage)
+                    text: bridge.tr("직접 확인이 필요한 항목 ", bridge.uiLanguage)
                           + bridge.reviewUnsafeAutoAcceptCount
                           + bridge.tr("개는 자동 채택하지 않습니다. 직접 채택·수정·삭제하십시오.", bridge.uiLanguage)
                     color: Theme.danger

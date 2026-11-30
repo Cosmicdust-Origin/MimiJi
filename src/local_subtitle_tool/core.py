@@ -13,6 +13,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from .languages import DIRECTIONS, Direction, direction
+
 CODE_PATTERN = re.compile(r"(?i)([A-Z]{2,10}|P)-?\d{2,6}(?:-\d+)?")
 MANIFEST_SCHEMA_VERSION = 5
 
@@ -110,7 +112,7 @@ class JobConfig:
     diarization_alignment: str = DiarizationAlignment.BASIC
     diarization_device: str = Accelerator.AUTO
     diarization_srt_labels: bool = False
-    # "ja-ko" (Japanese audio, Korean subtitles) or "ko-ja"; see languages.py.
+    # "ja-ko" (Japanese audio, Korean subtitles), "en-ko" and so on; see languages.py.
     language_pair: str = "ja-ko"
     # Optional proper nouns and terms ("역모, 도승지, 중전"): Whisper hint words and a
     # translation glossary so the same word is recognised and translated the same way.
@@ -121,8 +123,8 @@ class JobConfig:
         normalized_code = " ".join(self.code.split())
         if not normalized_code:
             raise ValueError("작품 제목을 입력하십시오.")
-        if self.language_pair not in {"ja-ko", "ko-ja"}:
-            raise ValueError("언어 방향은 ja-ko 또는 ko-ja여야 합니다.")
+        if self.language_pair not in DIRECTIONS:
+            raise ValueError(f"지원하지 않는 언어 방향입니다: {self.language_pair}")
         provider = self.provider.strip().lower()
         if provider not in {"codex", "claude"}:
             raise ValueError("번역 제공자는 codex 또는 claude여야 합니다.")
@@ -221,9 +223,7 @@ class JobConfig:
         return parse_terms(self.term_hints)
 
     @property
-    def direction(self):
-        from .languages import direction
-
+    def direction(self) -> Direction:
         return direction(self.language_pair)
 
 
@@ -349,13 +349,14 @@ def _normalize_translation_resume(value: object) -> dict[str, Any]:
     return result
 
 
-_STATE_DIR_CACHE: dict[tuple[str, str, str, int | None], Path] = {}
+_STATE_DIR_CACHE: dict[tuple[str, str, str, int | None], Path] = {}  # legacy directions
 
 
 def _job_folder_name(config: JobConfig) -> str:
     code = re.sub(r"[^A-Za-z0-9._-]", "_", config.code).strip("._") or "job"
     digest = hashlib.sha1(str(config.video_path).encode("utf-8")).hexdigest()[:8]
-    return f"{code}-{digest}"
+    suffix = config.direction.identity_suffix
+    return f"{code}-{digest}-{suffix}" if suffix else f"{code}-{digest}"
 
 
 def _resolve_state_dir(config: JobConfig) -> Path:
@@ -363,10 +364,13 @@ def _resolve_state_dir(config: JobConfig) -> Path:
 
     Up to 0.8.6 every job used ``<output>/.subtitle_job`` directly; a job whose manifest
     is still there keeps using it. Every other job lives in
-    ``<output>/.subtitle_job/jobs/<CODE>-<video hash>``.
+    ``<output>/.subtitle_job/jobs/<CODE>-<video hash>``. Directions added in 0.11.0
+    always use their own ``...-<direction>`` folder.
     """
 
     base = config.output_dir / ".subtitle_job"
+    if config.direction.identity_suffix:
+        return base / "jobs" / _job_folder_name(config)
     legacy_manifest = base / "manifest.json"
     try:
         stamp: int | None = legacy_manifest.stat().st_mtime_ns
@@ -418,8 +422,15 @@ class JobPaths:
         return safe_file_stem(self.config.code)
 
     @property
+    def output_stem(self) -> str:
+        """Start of every result file name; names the direction when it must."""
+
+        suffix = self.config.direction.identity_suffix
+        return f"{self.file_stem}_{suffix}" if suffix else self.file_stem
+
+    @property
     def raw_name(self) -> str:
-        return f"{self.file_stem}_merged_raw_{self.config.direction.source}.json"
+        return f"{self.output_stem}_merged_raw_{self.config.direction.source}.json"
 
     @property
     def raw(self) -> Path:
@@ -480,24 +491,26 @@ class JobPaths:
     @property
     def ja_srt(self) -> Path:
         return self.config.output_dir / (
-            f"{self.file_stem}_resegmented_{self.config.direction.source}.srt"
+            f"{self.output_stem}_resegmented_{self.config.direction.source}.srt"
         )
 
     @property
     def ko_srt(self) -> Path:
-        return self.config.output_dir / f"{self.file_stem}_final_{self.config.direction.target}.srt"
+        return self.config.output_dir / (
+            f"{self.output_stem}_final_{self.config.direction.target}.srt"
+        )
 
     @property
     def review_tsv(self) -> Path:
-        return self.config.output_dir / f"{self.file_stem}_review.tsv"
+        return self.config.output_dir / f"{self.output_stem}_review.tsv"
 
     @property
     def omitted_tsv(self) -> Path:
-        return self.config.output_dir / f"{self.file_stem}_omitted_candidates.tsv"
+        return self.config.output_dir / f"{self.output_stem}_omitted_candidates.tsv"
 
     @property
     def report(self) -> Path:
-        return self.config.output_dir / f"{self.file_stem}_작업결과보고.md"
+        return self.config.output_dir / f"{self.output_stem}_작업결과보고.md"
 
     @property
     def final_outputs(self) -> tuple[Path, ...]:

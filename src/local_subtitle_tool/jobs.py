@@ -65,13 +65,14 @@ def _config_fingerprint(config: JobConfig) -> str:
 
 
 def _job_id(config: JobConfig) -> str:
-    identity = "\n".join(
-        (
-            str(config.output_dir).casefold(),
-            str(config.video_path).casefold(),
-            config.code.casefold(),
-        )
-    )
+    parts = [
+        str(config.output_dir).casefold(),
+        str(config.video_path).casefold(),
+        config.code.casefold(),
+    ]
+    if config.direction.identity_suffix:
+        parts.append(config.direction.identity_suffix)
+    identity = "\n".join(parts)
     return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
 
 

@@ -13,6 +13,7 @@ from local_subtitle_tool.core import JobConfig, JobManifest, JobPaths, JobStatus
 from local_subtitle_tool.diarization import DiarizationError, apply_diarization
 from local_subtitle_tool.preflight import CheckResult
 from local_subtitle_tool.providers import ProviderError, ProviderFailureKind, ProviderResult
+from local_subtitle_tool.refusals import REFUSAL_REASON
 from local_subtitle_tool.subtitles import _build_cues, build_and_validate
 from local_subtitle_tool.translator import (
     TranslationPartialError,
@@ -206,11 +207,13 @@ class HeldBatchPolicyTests(unittest.TestCase):
             config = _job(Path(directory), None)
             provider = ScriptedProvider(script)
             for _ in range(2):
-                with (
-                    patch("local_subtitle_tool.translator.get_provider", return_value=provider),
-                    self.assertRaises(TranslationReviewRequired),
-                ):
-                    translate(config)
+                with patch("local_subtitle_tool.translator.get_provider", return_value=provider):
+                    decisions = translate(config)
+                # A refusal is final: the lines are left out, not queued for review.
+                self.assertEqual(
+                    [item["action"] for item in decisions], ["omitted", "omitted", "translated"]
+                )
+                self.assertEqual({item["reason"] for item in decisions[:2]}, {REFUSAL_REASON})
             self.assertEqual(provider.calls, [[0, 1, 2], [0, 1]])
 
     def test_user_retry_does_not_overwrite_manual_input(self) -> None:

@@ -76,6 +76,31 @@ class ProviderCancelled(RuntimeError):
     pass
 
 
+# Windows ERROR_SHARING_VIOLATION: another process has the file open.
+_SHARING_VIOLATION = 32
+
+
+class JobInUseError(RuntimeError):
+    """Another process is writing the files of this job; retrying cannot help."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(
+            "다른 MimiJi가 이 작업을 처리하고 있는 것 같습니다. 열려 있는 다른 MimiJi 창"
+            "(이전 버전 포함)에서 작업을 중지해 종료한 뒤 이어서 하십시오. 다른 창이 없으면 "
+            f"잠시 뒤 다시 시도하십시오. 사용 중인 파일: {path.name}"
+        )
+        self.path = path
+
+
+def _clear_previous_output(output_path: Path) -> None:
+    try:
+        output_path.unlink(missing_ok=True)
+    except PermissionError as exc:
+        if getattr(exc, "winerror", None) != _SHARING_VIOLATION:
+            raise
+        raise JobInUseError(output_path) from exc
+
+
 _USER_FAILURE_MESSAGES = {
     ProviderFailureKind.AUTH_REQUIRED: (
         "번역 계정 로그인이 필요합니다. 로그인 상태를 확인한 뒤 이전 작업에서 "
@@ -421,7 +446,7 @@ class TranslationProvider:
             )
         except UnsafeCommandArgument as exc:
             raise ProviderError(str(exc)) from exc
-        output_path.unlink(missing_ok=True)
+        _clear_previous_output(output_path)
         state = CodexRunState()
         stdout_lines: list[str] = []
         started_at = time.monotonic()

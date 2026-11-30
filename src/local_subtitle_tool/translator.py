@@ -36,6 +36,7 @@ from .providers import (
     get_provider,
     provider_user_message,
 )
+from .refusals import REFUSAL_REASON, is_model_refusal, refused_item
 from .translation_prompts import neutral_schema, system_instructions
 
 ProgressCallback = Callable[[str], None]
@@ -600,6 +601,9 @@ def _validate_items(payload: dict[str, Any], expected_ids: list[int]) -> list[di
         action = str(item["action"])
         if action not in VALID_ACTIONS:
             raise ValueError(f"raw_id {raw_id}의 action 값이 올바르지 않습니다: {action}")
+        # Batches saved by an earlier version still hold refusals as review items.
+        item = _without_refusal(item)
+        action = str(item["action"])
         ja_fixed = str(item.get("ja_fixed", "")).strip()
         ko = str(item.get("ko", "")).strip()
         reason = item.get("reason")
@@ -1152,6 +1156,19 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def _without_refusal(item: dict[str, Any]) -> dict[str, Any]:
+    """A translated or review item that is really a refusal becomes a final omission."""
+
+    if item.get("action") == "omitted":
+        return item
+    context = _ACTIVE_RUN.get()
+    segment = ((context.segments_by_id if context else None) or {}).get(item.get("raw_id"), {})
+    source_text = segment.get("text") or item.get("ja_fixed")
+    if is_model_refusal(item.get("ko"), item.get("reason"), source_text):
+        return refused_item(item, segment.get("text"))
+    return item
+
+
 def _check_item(raw_item: object) -> dict[str, Any]:
     """Validate and normalize one response item (same rules as _validate_items)."""
 
@@ -1164,6 +1181,8 @@ def _check_item(raw_item: object) -> dict[str, Any]:
     action = str(item.get("action"))
     if action not in VALID_ACTIONS:
         raise ValueError(f"raw_id {raw_id}의 action 값이 올바르지 않습니다: {action}")
+    item = _without_refusal(item)
+    action = str(item["action"])
     ja_fixed = str(item.get("ja_fixed", "")).strip()
     ko = str(item.get("ko", "")).strip()
     reason = item.get("reason")
@@ -1269,6 +1288,10 @@ def _expand_compact(
             continue
         ko = str(entry.get("ko") or "").strip()
         segment = segments.get(raw_id)
+        # Checked before every rejection rule: a refused line must not be re-requested.
+        if is_model_refusal(ko, None, raw_text(raw_id)):
+            items.append(refused_item({"raw_id": raw_id, "register_note": None}, raw_text(raw_id)))
+            continue
         if segment is not None and _low_confidence(segment, source) and raw_id not in ja_fixes:
             rejected.add(raw_id)
             fix_list = {"ja-ko": "ja_fixes", "ko-ja": "ko_fixes"}.get(pair, "source_fixes")
@@ -1367,6 +1390,11 @@ def _expand_compact(
         )
     for entry in entries("review"):
         raw_id = entry.get("raw_id")
+        if isinstance(raw_id, int) and is_model_refusal(
+            entry.get("ko"), entry.get("note"), raw_text(raw_id)
+        ):
+            items.append(refused_item({"raw_id": raw_id, "register_note": None}, raw_text(raw_id)))
+            continue
         items.append(
             {
                 "raw_id": raw_id,
@@ -2695,6 +2723,11 @@ def pending_review_items(config: JobConfig) -> list[dict[str, Any]]:
             if segment is None:
                 continue
             decision = decisions.get(raw_id, {})
+            # A review screen saved by an earlier version may still list refused lines.
+            if kind == "review" and is_model_refusal(
+                decision.get("ko"), decision.get("reason"), segment.get("text")
+            ):
+                continue
             resolution = resolutions.get(raw_id)
             if resolution is not None and not _resolution_applies(resolution, segment):
                 resolution = None
@@ -2960,6 +2993,12 @@ def retry_review_item(
             progress=progress,
             review_request=True,
         )
+    except ProviderError as exc:
+        if exc.kind != ProviderFailureKind.CONTENT_REFUSAL:
+            raise
+        items = [
+            refused_item({"raw_id": raw_id, "register_note": None}, by_id[raw_id].get("text"))
+        ]
     finally:
         _ACTIVE_RUN.reset(retry_token)
     item = items[0]
@@ -3025,6 +3064,14 @@ def _recover_review_items(
     excluded: set[int] = set()
     review_lock = threading.Lock()
     first_round_count = 0
+
+    def drop_refused(raw_ids: list[int], stage: str) -> None:
+        for raw_id in raw_ids:
+            decisions_by_id[raw_id] = {
+                **refused_item(decisions_by_id[raw_id]),
+                "source": f"{config.provider}:{stage}",
+            }
+
     for round_index, (stage, group_size, minimum_context, context_factor) in enumerate(rounds):
         review_ids = sorted(
             raw_id
@@ -3097,6 +3144,8 @@ def _recover_review_items(
                 stage=stage,
             ):
                 excluded.update(group)
+                if failed_kind == ProviderFailureKind.CONTENT_REFUSAL.value:
+                    drop_refused(group, stage)
                 return
             items = _load_cached_items(cache_path, fingerprint, group)
             if items is None:
@@ -3164,11 +3213,18 @@ def _recover_review_items(
                         # Timed out or stalled: leave it for the review screen instead of
                         # spending more minutes on the same lines in the next round.
                         excluded.update(group)
+                    refused = exc.kind == ProviderFailureKind.CONTENT_REFUSAL
                     _log(
                         progress,
                         f"검토 항목 raw_id {group}의 보강 번역이 {exc.kind.value}로 "
-                        "실패하여 검토 상태를 유지합니다.",
+                        + (
+                            "거절되어 자막에서 제외합니다."
+                            if refused
+                            else "실패하여 검토 상태를 유지합니다."
+                        ),
                     )
+                    if refused:
+                        drop_refused(group, stage)
                     if exc.kind.value in HELD_FAILURE_KINDS:
                         excluded.update(group)
                         atomic_write_json(
@@ -3747,6 +3803,16 @@ def translate(
             raise ValueError(f"보류 배치 외의 미매핑 raw_id가 남았습니다: {unexpected_missing}")
         review_count = len(review_ids)
         omitted_count = sum(item["action"] == "omitted" for item in decisions)
+        refused_line_count = sum(
+            item["action"] == "omitted" and item.get("reason") == REFUSAL_REASON
+            for item in decisions
+        )
+        if refused_line_count:
+            _log(
+                progress,
+                f"모델이 번역을 거절한 대사 {refused_line_count}개는 자막에서 제외했습니다. "
+                "다시 요청하지 않으며 검토 목록에도 올리지 않습니다.",
+            )
         manifest.stats.update(
             {
                 "translated_segments": sum(item["action"] == "translated" for item in decisions),

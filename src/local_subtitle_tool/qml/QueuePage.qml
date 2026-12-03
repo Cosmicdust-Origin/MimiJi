@@ -7,6 +7,9 @@ import "components"
 
 Item {
     id: root
+    objectName: "queuePage"
+    property string dragItemId: ""
+    property int dragTargetIndex: -1
 
     ColumnLayout {
         anchors.fill: parent
@@ -95,18 +98,36 @@ Item {
             }
         }
 
-        ScrollView {
+        Flickable {
+            id: queueScroll
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            contentWidth: availableWidth
+            contentWidth: width
+            contentHeight: queueColumn.height
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: root.dragItemId.length === 0
+            ScrollBar.vertical: ScrollBar { }
 
             Column {
+                id: queueColumn
                 width: parent.width
                 topPadding: 5
 
+                Text {
+                    visible: bridge.queueCurrentItems.length > 0
+                    width: parent.width
+                    topPadding: 16
+                    bottomPadding: 8
+                    text: bridge.tr("현재 작업", bridge.uiLanguage)
+                    color: Theme.inkFaint
+                    font.family: Theme.family
+                    font.pixelSize: 11
+                    font.letterSpacing: 0.8
+                }
+
                 Repeater {
-                    model: bridge.queueItems
+                    model: bridge.queueCurrentItems
                     delegate: Item {
                         required property var modelData
                         width: parent.width
@@ -124,14 +145,6 @@ Item {
                             anchors.fill: parent
                             spacing: 16
 
-                            Text {
-                                Layout.preferredWidth: 28
-                                text: modelData.position
-                                color: Theme.inkFaint
-                                font.family: Theme.family
-                                font.pixelSize: 12
-                                horizontalAlignment: Text.AlignHCenter
-                            }
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 310
@@ -185,22 +198,221 @@ Item {
                                 }
                             }
                             AppButton {
-                                text: bridge.tr("위", bridge.uiLanguage)
+                                visible: modelData.status === "review"
+                                text: modelData.status === "review"
+                                      ? bridge.tr("검토 열기", bridge.uiLanguage)
+                                      : bridge.tr("현재 항목", bridge.uiLanguage)
                                 kind: "quiet"
-                                enabled: modelData.can_move_up
-                                onClicked: bridge.moveQueueItem(modelData.item_id, -1)
+                                enabled: modelData.status === "review" && !bridge.busy
+                                onClicked: bridge.showScreen("review")
                             }
-                            AppButton {
-                                text: bridge.tr("아래", bridge.uiLanguage)
-                                kind: "quiet"
-                                enabled: modelData.can_move_down
-                                onClicked: bridge.moveQueueItem(modelData.item_id, 1)
+                        }
+                    }
+                }
+
+                Text {
+                    visible: bridge.queueWaitingItems.length > 0
+                    width: parent.width
+                    topPadding: 22
+                    bottomPadding: 8
+                    text: bridge.tr("대기 ", bridge.uiLanguage)
+                          + bridge.queueWaitingItems.length
+                          + bridge.tr("개 · 손잡이를 끌어 순서를 바꿀 수 있습니다", bridge.uiLanguage)
+                    color: Theme.inkFaint
+                    font.family: Theme.family
+                    font.pixelSize: 11
+                    font.letterSpacing: 0.4
+                }
+
+                Repeater {
+                    model: bridge.queueWaitingItems
+                    delegate: Item {
+                        id: waitingRow
+                        required property var modelData
+                        required property int index
+                        width: parent.width
+                        height: 78
+                        z: reorderDrag.active ? 10 : 0
+                        transform: Translate {
+                            y: reorderDrag.active ? reorderDrag.activeTranslation.y : 0
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            color: reorderDrag.active ? Theme.hover : Theme.paper
+                            border.width: reorderDrag.active ? 1 : 0
+                            border.color: Theme.lineDark
+                            radius: 5
+                        }
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            height: 2
+                            visible: root.dragItemId.length > 0
+                                     && root.dragTargetIndex === index
+                            color: Theme.ink
+                        }
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: 1
+                            color: Theme.line
+                        }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            spacing: 16
+
+                            Rectangle {
+                                objectName: "queueDragHandle"
+                                Layout.preferredWidth: 34
+                                Layout.preferredHeight: 34
+                                color: dragHover.hovered ? Theme.hover : Theme.paperDeep
+                                border.width: 1
+                                border.color: Theme.line
+                                radius: 5
+                                Accessible.role: Accessible.Button
+                                Accessible.name: bridge.tr("순서 이동", bridge.uiLanguage)
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "≡"
+                                    color: Theme.inkSoft
+                                    font.family: Theme.family
+                                    font.pixelSize: 18
+                                }
+                                HoverHandler { id: dragHover }
+                                DragHandler {
+                                    id: reorderDrag
+                                    target: null
+                                    xAxis.enabled: false
+                                    grabPermissions: PointerHandler.CanTakeOverFromAnything
+                                    onActiveChanged: {
+                                        if (active) {
+                                            root.dragItemId = waitingRow.modelData.item_id
+                                            root.dragTargetIndex = index
+                                        } else if (root.dragItemId === waitingRow.modelData.item_id) {
+                                            const targetIndex = root.dragTargetIndex
+                                            root.dragItemId = ""
+                                            root.dragTargetIndex = -1
+                                            bridge.moveQueueItemTo(waitingRow.modelData.item_id, targetIndex)
+                                        }
+                                    }
+                                    onActiveTranslationChanged: {
+                                        if (!active)
+                                            return
+                                        const offset = Math.round(activeTranslation.y / waitingRow.height)
+                                        root.dragTargetIndex = Math.max(
+                                            0,
+                                            Math.min(bridge.queueWaitingItems.length - 1, index + offset)
+                                        )
+                                    }
+                                }
+                            }
+                            Text {
+                                Layout.preferredWidth: 28
+                                text: index + 1
+                                color: Theme.inkFaint
+                                font.family: Theme.family
+                                font.pixelSize: 12
+                                horizontalAlignment: Text.AlignHCenter
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 3
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.code
+                                    color: Theme.ink
+                                    font.family: Theme.family
+                                    font.pixelSize: 15
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.direction_label + " · " + modelData.file_name
+                                    color: Theme.inkFaint
+                                    font.family: Theme.family
+                                    font.pixelSize: 11
+                                    elide: Text.ElideMiddle
+                                }
+                            }
+                            Text {
+                                Layout.preferredWidth: 210
+                                text: modelData.profile
+                                color: Theme.inkFaint
+                                font.family: Theme.family
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
                             }
                             AppButton {
                                 text: bridge.tr("제거", bridge.uiLanguage)
                                 kind: "quiet"
-                                enabled: modelData.can_remove && !bridge.busy
+                                enabled: modelData.can_remove
                                 onClicked: bridge.removeQueueItem(modelData.item_id)
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    visible: bridge.queueCompletedItems.length > 0
+                    width: parent.width
+                    topPadding: 22
+                    bottomPadding: 8
+                    text: bridge.tr("완료 ", bridge.uiLanguage)
+                          + bridge.queueCompletedItems.length
+                          + bridge.tr("개", bridge.uiLanguage)
+                    color: Theme.inkFaint
+                    font.family: Theme.family
+                    font.pixelSize: 11
+                    font.letterSpacing: 0.4
+                }
+
+                Repeater {
+                    model: bridge.queueCompletedItems
+                    delegate: Item {
+                        required property var modelData
+                        width: parent.width
+                        height: 66
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: 1
+                            color: Theme.line
+                        }
+                        RowLayout {
+                            anchors.fill: parent
+                            spacing: 16
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 3
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.code
+                                    color: Theme.inkSoft
+                                    font.family: Theme.family
+                                    font.pixelSize: 14
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.file_name
+                                    color: Theme.inkFaint
+                                    font.family: Theme.family
+                                    font.pixelSize: 11
+                                    elide: Text.ElideMiddle
+                                }
+                            }
+                            AppButton {
+                                text: bridge.tr("결과 폴더", bridge.uiLanguage)
+                                kind: "quiet"
+                                onClicked: bridge.openPath(modelData.output_dir)
                             }
                         }
                     }

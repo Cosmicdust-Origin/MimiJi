@@ -301,6 +301,34 @@ class JobQueue:
         self.items[index], self.items[target] = self.items[target], self.items[index]
         self._save()
 
+    def move_to(self, item_id: str, waiting_index: int) -> None:
+        """Move one waiting item to an absolute position among waiting items.
+
+        Running, review, blocked and completed rows keep their persisted slots.  The
+        waiting rows are reordered inside those slots so a drag gesture can never move
+        the current job or disturb queue history.
+        """
+
+        item = self.get(item_id)
+        if item.status != QueueItemStatus.WAITING:
+            raise QueueStoreError("대기 중인 작업만 순서를 바꿀 수 있습니다.")
+        waiting_positions = [
+            index
+            for index, queued in enumerate(self.items)
+            if queued.status == QueueItemStatus.WAITING
+        ]
+        waiting_items = [self.items[index] for index in waiting_positions]
+        if len(waiting_items) < 2:
+            return
+        source = waiting_items.index(item)
+        target = max(0, min(int(waiting_index), len(waiting_items) - 1))
+        if source == target:
+            return
+        waiting_items.insert(target, waiting_items.pop(source))
+        for position, queued in zip(waiting_positions, waiting_items, strict=True):
+            self.items[position] = queued
+        self._save()
+
     def remove(self, item_id: str) -> QueueItem:
         item = self.get(item_id)
         if item.status in {

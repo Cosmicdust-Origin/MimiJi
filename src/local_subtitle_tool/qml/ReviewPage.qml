@@ -50,6 +50,15 @@ Item {
             description: bridge.reviewUnresolvedCount > 0
                          ? bridge.tr("미해결 ", bridge.uiLanguage) + bridge.reviewUnresolvedCount + bridge.tr("개가 남아 있어 아직 자막 파일을 만들지 않았습니다.", bridge.uiLanguage)
                          : bridge.tr("모든 항목을 처리했습니다. 아래 '자막 만들기'를 누르십시오.", bridge.uiLanguage)
+            Text {
+                visible: bridge.reviewAutoAcceptActive
+                text: bridge.reviewAutoAcceptSeconds
+                      + bridge.tr("초 후 자동 채택", bridge.uiLanguage)
+                color: Theme.inkSoft
+                font.family: Theme.family
+                font.pixelSize: 12
+                font.weight: Font.DemiBold
+            }
             AppButton {
                 text: bridge.tr("모델 번역 모두 채택 (", bridge.uiLanguage) + bridge.reviewAcceptableCount + ")"
                 visible: bridge.reviewAcceptableCount > 0
@@ -106,18 +115,6 @@ Item {
                     font.family: Theme.family
                     font.pixelSize: 12
                     lineHeight: 1.25
-                    wrapMode: Text.WordWrap
-                }
-                Text {
-                    Layout.fillWidth: true
-                    visible: bridge.reviewAutoAcceptActive
-                    text: bridge.tr("입력이 없으면 ", bridge.uiLanguage)
-                          + bridge.reviewAutoAcceptSeconds
-                          + bridge.tr("초 후 유효한 모델 번역을 자동 채택합니다.", bridge.uiLanguage)
-                    color: Theme.ink
-                    font.family: Theme.family
-                    font.pixelSize: 12
-                    font.weight: Font.DemiBold
                     wrapMode: Text.WordWrap
                 }
                 Text {
@@ -390,6 +387,15 @@ Item {
                 kind: "quiet"
                 enabled: root.idle
                 onClicked: bridge.loadReviewItems()
+            }
+            Text {
+                visible: bridge.reviewAutoFinishActive
+                text: bridge.reviewAutoFinishSeconds
+                      + bridge.tr("초 후 자동 시작", bridge.uiLanguage)
+                color: Theme.inkSoft
+                font.family: Theme.family
+                font.pixelSize: 12
+                font.weight: Font.DemiBold
             }
             AppButton {
                 text: bridge.tr("자막 만들기", bridge.uiLanguage)

@@ -116,6 +116,7 @@ SPEED_OPTIONS = ["standard", "fast"]
 JOB_FILTER_OPTIONS = frozenset({"all", "incomplete"})
 JOB_SORT_OPTIONS = frozenset({"recent", "completed", "created"})
 REVIEW_AUTO_ACCEPT_SECONDS = 60
+REVIEW_AUTO_FINISH_SECONDS = 60
 QUEUE_START_DELAY_MS = 350
 
 QUEUE_STATUS_LABELS = {
@@ -271,6 +272,7 @@ class AppBridge(QObject):
         self._review_config: JobConfig | None = None
         self._review_last_activity: float | None = None
         self._review_idle_seconds = 0
+        self._review_idle_mode = ""
         self._resume_choice_visible = False
         self._resume_settings_mode = False
         self._resume_original_config: JobConfig | None = None
@@ -381,6 +383,10 @@ class AppBridge(QObject):
         self._logs: list[dict[str, str]] = []
         self._result_files: list[dict[str, Any]] = []
         self._result_metrics: list[dict[str, str]] = []
+        self._completed_queue_results: list[dict[str, str]] = []
+        self._last_completed_queue_code = ""
+        self._last_completed_queue_output = ""
+        self._queue_run_item_ids: list[str] = []
         self._active_config: JobConfig | None = None
 
         self._updateRequested.connect(self._apply_update)
@@ -852,11 +858,19 @@ class AppBridge(QObject):
 
     @Property(bool, notify=reviewIdleChanged)
     def reviewAutoAcceptActive(self) -> bool:
-        return self._review_last_activity is not None
+        return self._review_last_activity is not None and self._review_idle_mode == "accept"
 
     @Property(int, notify=reviewIdleChanged)
     def reviewAutoAcceptSeconds(self) -> int:
-        return self._review_idle_seconds
+        return self._review_idle_seconds if self._review_idle_mode == "accept" else 0
+
+    @Property(bool, notify=reviewIdleChanged)
+    def reviewAutoFinishActive(self) -> bool:
+        return self._review_last_activity is not None and self._review_idle_mode == "finish"
+
+    @Property(int, notify=reviewIdleChanged)
+    def reviewAutoFinishSeconds(self) -> int:
+        return self._review_idle_seconds if self._review_idle_mode == "finish" else 0
 
     @Property(str, notify=formChanged)
     def reasoning(self) -> str:
@@ -1061,10 +1075,10 @@ class AppBridge(QObject):
             "home": "새 자막 작업",
             "running": f"{self._code or '작업'} · 실행 중",
             "queue": "작업 큐",
-            "jobs": "이전 작업",
+            "jobs": "작업 기록",
             "diagnostic": "환경 진단",
             "settings": "고급 설정",
-            "done": f"{self._code or '작업'} · 완료",
+            "done": f"{self._code or '작업'} · 최근 결과",
             "review": f"{self._code or '작업'} · 번역 검토",
         }
         return labels.get(self._screen, APP_NAME)
@@ -1151,6 +1165,28 @@ class AppBridge(QObject):
                 }
             )
         return views
+
+    def _queue_items_with_statuses(self, *statuses: str) -> list[dict[str, Any]]:
+        accepted = set(statuses)
+        return [item for item in self._raw_queueItems() if item["status"] in accepted]
+
+    @Property(list, notify=queueChanged)
+    def queueCurrentItems(self) -> list[dict[str, Any]]:
+        return self._t_list(
+            self._queue_items_with_statuses(
+                QueueItemStatus.RUNNING.value,
+                QueueItemStatus.REVIEW.value,
+                QueueItemStatus.BLOCKED.value,
+            )
+        )
+
+    @Property(list, notify=queueChanged)
+    def queueWaitingItems(self) -> list[dict[str, Any]]:
+        return self._t_list(self._queue_items_with_statuses(QueueItemStatus.WAITING.value))
+
+    @Property(list, notify=queueChanged)
+    def queueCompletedItems(self) -> list[dict[str, Any]]:
+        return self._t_list(self._queue_items_with_statuses(QueueItemStatus.COMPLETED.value))
 
     @Property(int, notify=queueChanged)
     def queueCount(self) -> int:
@@ -1270,6 +1306,18 @@ class AppBridge(QObject):
 
     def _raw_resultMetrics(self) -> list[dict[str, str]]:
         return self._result_metrics
+
+    @Property(list, notify=resultsChanged)
+    def completedQueueResults(self) -> list[dict[str, str]]:
+        return self._completed_queue_results
+
+    @Property(str, notify=resultsChanged)
+    def lastCompletedQueueCode(self) -> str:
+        return self._last_completed_queue_code
+
+    @Property(str, notify=resultsChanged)
+    def lastCompletedQueueOutput(self) -> str:
+        return self._last_completed_queue_output
 
     @Slot(str)
     def showScreen(self, screen: str) -> None:
@@ -1494,6 +1542,16 @@ class AppBridge(QObject):
         if self._queue.next_waiting() is None:
             self._notify("시작할 대기 작업이 없습니다.")
             return
+        for item in self._queue.items:
+            if (
+                item.status == QueueItemStatus.WAITING.value
+                and item.item_id not in self._queue_run_item_ids
+            ):
+                self._queue_run_item_ids.append(item.item_id)
+        self._completed_queue_results = []
+        self._last_completed_queue_code = ""
+        self._last_completed_queue_output = ""
+        self.resultsChanged.emit()
         self._queue.start()
         self.queueChanged.emit()
         self._start_next_queue_item()
@@ -1525,6 +1583,15 @@ class AppBridge(QObject):
             return
         self.queueChanged.emit()
 
+    @Slot(str, int)
+    def moveQueueItemTo(self, item_id: str, waiting_index: int) -> None:
+        try:
+            self._queue.move_to(item_id, int(waiting_index))
+        except QueueStoreError as exc:
+            self._notify(str(exc))
+            return
+        self.queueChanged.emit()
+
     @Slot(str)
     def removeQueueItem(self, item_id: str) -> None:
         if self._busy and item_id == self._queue.current_item_id:
@@ -1542,6 +1609,20 @@ class AppBridge(QObject):
         if removed:
             self._notify(f"완료된 큐 항목 {removed}개를 목록에서 비웠습니다.")
             self.queueChanged.emit()
+
+    def _collect_queue_run_results(self) -> list[dict[str, str]]:
+        run_ids = set(self._queue_run_item_ids)
+        return [
+            {
+                "item_id": item.item_id,
+                "code": item.job_config().code,
+                "output_dir": str(item.job_config().output_dir),
+                "file_name": item.job_config().video_path.name,
+            }
+            for item in self._queue.items
+            if item.item_id in run_ids
+            and item.status == QueueItemStatus.COMPLETED.value
+        ]
 
     def _start_next_queue_item(self) -> None:
         if self._busy or self._review_busy or not self._queue.active:
@@ -1784,6 +1865,7 @@ class AppBridge(QObject):
         changed = self._review_last_activity is not None or self._review_idle_seconds != 0
         self._review_last_activity = None
         self._review_idle_seconds = 0
+        self._review_idle_mode = ""
         if changed:
             self.reviewIdleChanged.emit()
 
@@ -1793,13 +1875,21 @@ class AppBridge(QObject):
             or self._review_config is None
             or self._busy
             or self._review_busy
-            or self.reviewUnresolvedCount == 0
-            or not self._review_auto_accept_ids()
         ):
             self._stop_review_idle_timer()
             return
+        if self.reviewUnresolvedCount == 0:
+            mode = "finish"
+            seconds = REVIEW_AUTO_FINISH_SECONDS
+        elif self._review_auto_accept_ids():
+            mode = "accept"
+            seconds = REVIEW_AUTO_ACCEPT_SECONDS
+        else:
+            self._stop_review_idle_timer()
+            return
         self._review_last_activity = time.monotonic()
-        self._review_idle_seconds = REVIEW_AUTO_ACCEPT_SECONDS
+        self._review_idle_seconds = seconds
+        self._review_idle_mode = mode
         self.reviewIdleChanged.emit()
 
     @Slot()
@@ -1830,7 +1920,6 @@ class AppBridge(QObject):
         if accepted:
             self._notify(f"1분 동안 입력이 없어 모델 번역 {accepted}개를 자동 채택했습니다.")
         if self.reviewUnresolvedCount == 0:
-            QTimer.singleShot(0, self.finishReview)
             return
         # Never loop over an invalid/held row every minute. A new user interaction can
         # arm the timer again, but unresolved rows remain visible for deliberate review.
@@ -2700,18 +2789,33 @@ class AppBridge(QObject):
                 if validation.ok:
                     if queued_job and queued_item is not None:
                         self._queue.mark_completed(queued_item.item_id)
+                        self._last_completed_queue_code = config.code
+                        self._last_completed_queue_output = str(config.output_dir)
+                        self.resultsChanged.emit()
                         if self._queue.active and self._queue.next_waiting() is not None:
-                            self._screen = "queue"
+                            self._screen = "running"
                             self._task_detail = "다음 큐 작업을 준비하고 있습니다."
+                            self._notify(
+                                f"{config.code} 작업을 완료했습니다. 다음 작업을 시작합니다."
+                            )
                             start_next_queued = True
                         else:
                             queue_finished = self._queue.finish_if_empty()
-                            self._screen = "queue"
+                            self._screen = "done"
                             if queue_finished:
+                                self._completed_queue_results = (
+                                    self._collect_queue_run_results()
+                                )
+                                self._queue_run_item_ids = []
                                 self._notify("작업 큐의 모든 작업을 완료했습니다.")
+                                self.resultsChanged.emit()
                             _play_completion_sound()
                         self.queueChanged.emit()
                     else:
+                        self._completed_queue_results = []
+                        self._last_completed_queue_code = ""
+                        self._last_completed_queue_output = ""
+                        self.resultsChanged.emit()
                         _play_completion_sound()
                 elif queued_job and queued_item is not None:
                     message = "SRT 자동 검증을 통과하지 못해 작업 큐를 멈췄습니다."
@@ -2820,17 +2924,25 @@ class AppBridge(QObject):
                 self._screen != "review"
                 or self._busy
                 or self._review_busy
-                or self.reviewUnresolvedCount == 0
             ):
                 self._stop_review_idle_timer()
             else:
                 elapsed = now - self._review_last_activity
-                remaining = max(0, REVIEW_AUTO_ACCEPT_SECONDS - int(elapsed))
+                duration = (
+                    REVIEW_AUTO_FINISH_SECONDS
+                    if self._review_idle_mode == "finish"
+                    else REVIEW_AUTO_ACCEPT_SECONDS
+                )
+                remaining = max(0, duration - int(elapsed))
                 if remaining != self._review_idle_seconds:
                     self._review_idle_seconds = remaining
                     self.reviewIdleChanged.emit()
-                if elapsed >= REVIEW_AUTO_ACCEPT_SECONDS:
-                    self._auto_accept_review_items()
+                if elapsed >= duration:
+                    if self._review_idle_mode == "finish":
+                        self._stop_review_idle_timer()
+                        self.finishReview()
+                    else:
+                        self._auto_accept_review_items()
         if self._session_started is None:
             return
         if self._request_started is not None:

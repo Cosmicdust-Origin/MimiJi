@@ -168,11 +168,11 @@ ApplicationWindow {
                     NavButton { Layout.fillWidth: true; text: bridge.tr("실행 중", bridge.uiLanguage); selected: bridge.screen === "running"; enabled: bridge.busy || bridge.screen === "running"; onClicked: bridge.showScreen("running") }
                     NavButton { Layout.fillWidth: true; text: bridge.tr("작업 큐", bridge.uiLanguage) + "  " + bridge.queuePendingCount; selected: bridge.screen === "queue"; enabled: true; onClicked: bridge.showScreen("queue") }
                     NavButton { Layout.fillWidth: true; text: bridge.tr("번역 검토", bridge.uiLanguage); visible: bridge.reviewItems.length > 0; selected: bridge.screen === "review"; enabled: !bridge.busy; onClicked: bridge.showScreen("review") }
-                    NavButton { Layout.fillWidth: true; text: bridge.tr("이전 작업", bridge.uiLanguage); selected: bridge.screen === "jobs"; enabled: !bridge.busy; onClicked: bridge.showScreen("jobs") }
+                    NavButton { Layout.fillWidth: true; text: bridge.tr("작업 기록", bridge.uiLanguage); selected: bridge.screen === "jobs"; enabled: !bridge.busy; onClicked: bridge.showScreen("jobs") }
                     Text { text: bridge.tr("시스템", bridge.uiLanguage); color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 11; font.letterSpacing: 0.8; Layout.leftMargin: 8; Layout.topMargin: 16; Layout.bottomMargin: 7 }
                     NavButton { Layout.fillWidth: true; text: bridge.tr("환경 진단", bridge.uiLanguage); selected: bridge.screen === "diagnostic"; enabled: !bridge.busy; onClicked: bridge.showScreen("diagnostic") }
                     NavButton { Layout.fillWidth: true; text: bridge.tr("고급 설정", bridge.uiLanguage); selected: bridge.screen === "settings"; enabled: !bridge.busy; onClicked: bridge.showScreen("settings") }
-                    NavButton { Layout.fillWidth: true; text: bridge.tr("완료된 작업", bridge.uiLanguage); selected: bridge.screen === "done"; enabled: !bridge.busy && bridge.resultFiles.length > 0; onClicked: bridge.showScreen("done") }
+                    NavButton { Layout.fillWidth: true; text: bridge.tr("최근 결과", bridge.uiLanguage); selected: bridge.screen === "done"; enabled: !bridge.busy && bridge.resultFiles.length > 0; onClicked: bridge.showScreen("done") }
                     Item { Layout.fillHeight: true }
                     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.line }
                     Text { text: bridge.appName + " " + bridge.appVersion + bridge.tr("\n로컬 처리 · 자동 저장", bridge.uiLanguage); color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 11; lineHeight: 1.2; Layout.leftMargin: 8; Layout.topMargin: 10 }

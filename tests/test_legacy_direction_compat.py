@@ -159,8 +159,10 @@ EXPECTED: dict[str, str] = {
     "ja-ko.srt": "46baf5c06517006f",
     "ja-ko.polish_prompt": "dd6819723c740114",
     "ja-ko.verify_prompt": "371ffbdbb2465b8f",
-    "ja-ko.transcription": "48d4e2fbefbc2a9e",
-    "ja-ko.transcription_terms": "ab91520a7ce6cb20",
+    # Deliberately changed by cjk-outro-v2: conversational outro rescue hallucinations
+    # must not reuse checkpoints created before the new phrase guard.
+    "ja-ko.transcription": "68f6d9a386101b60",
+    "ja-ko.transcription_terms": "83635436a55c70c1",
     "ja-ko.files": "cb8dd5d34697af51",
     "ja-ko.config_keys": "b1bcd4aaec16b858",
     "ja-ko.expand": "524b735e09d8ae9d",
@@ -175,8 +177,8 @@ EXPECTED: dict[str, str] = {
     "ko-ja.srt": "8110f84a121c0942",
     "ko-ja.polish_prompt": "22fe267242534142",
     "ko-ja.verify_prompt": "7f7ceb53daae82b1",
-    "ko-ja.transcription": "732f2c943f493a87",
-    "ko-ja.transcription_terms": "7f4d40a31f029d8a",
+    "ko-ja.transcription": "dc7557a2bb93ac9d",
+    "ko-ja.transcription_terms": "bea60fbeeb284761",
     "ko-ja.files": "bcb688a2006f6293",
     "ko-ja.config_keys": "9c00061d38d05d8f",
     "ko-ja.expand": "0f3a1debffa00aee",

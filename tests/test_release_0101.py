@@ -47,17 +47,31 @@ def _segment(text: str, **changes: object) -> dict[str, object]:
 class RescueHallucinationPolicyTests(unittest.TestCase):
     def test_japanese_outro_and_combined_outro_are_rejected_only_for_rescue(self) -> None:
         outro = _segment("次の動画でお会いしましょう")
+        conversational_outro = _segment("最後まで見てくれてありがとう!")
+        korean_outro = _segment("끝까지 봐주셔서 감사합니다.")
         combined = _segment(
             "最後までご視聴いただきありがとうございます。次の動画でお会いしましょう!"
         )
 
         self.assertEqual(rescue_hallucination_reason(outro), "generic_phrase")
+        self.assertEqual(
+            rescue_hallucination_reason(conversational_outro), "generic_phrase"
+        )
+        self.assertEqual(rescue_hallucination_reason(korean_outro), "generic_phrase")
         self.assertEqual(rescue_hallucination_reason(combined), "generic_phrase")
         self.assertTrue(should_drop_segment(outro))
+        self.assertTrue(should_drop_segment(conversational_outro))
         self.assertTrue(_auto_omit(outro))
 
         genuine_outro = {**outro, "rescue": False, "no_speech_prob": 0.05, "end": 12.0}
+        genuine_conversational_outro = {
+            **conversational_outro,
+            "rescue": False,
+            "no_speech_prob": 0.05,
+            "end": 12.0,
+        }
         self.assertFalse(should_drop_segment(genuine_outro))
+        self.assertFalse(should_drop_segment(genuine_conversational_outro))
 
     def test_long_clause_loop_is_rejected_but_short_emphasis_is_preserved(self) -> None:
         loop = _segment(

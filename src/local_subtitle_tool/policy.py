@@ -34,6 +34,12 @@ _GENERIC_PHRASES = {
     "次の動画でまたお会いしましょう",
     "最後までご視聴いただきありがとうございます",
     "最後までご覧いただきありがとうございます",
+    "最後まで見てくれてありがとう",
+    "最後まで見てくれてありがとうございます",
+    "最後まで見ていただきありがとうございます",
+    "最後まで見てくださってありがとうございます",
+    "最後まで観てくれてありがとう",
+    "最後まで観ていただきありがとうございます",
     "チャンネル登録と高評価をお願いします",
     "早送り",
     "次回予告",
@@ -47,6 +53,10 @@ _GENERIC_PHRASES = {
     "다음 영상에서 만나요",
     "MBC 뉴스 이덕영입니다",
     "끝까지 시청해주셔서 감사합니다",
+    "끝까지 봐주셔서 감사합니다",
+    "끝까지 봐 주셔서 감사합니다",
+    "끝까지 봐줘서 고마워",
+    "끝까지 봐 줘서 고마워",
 }
 
 
@@ -56,6 +66,9 @@ def _normalize(text: str) -> str:
 
 _NORMALIZED_GENERIC_PHRASES = {_normalize(item) for item in _GENERIC_PHRASES}
 
+# Japanese and Korean share the generic-phrase list. Keep this separate from the
+# common rescue policy so a phrase-list update does not invalidate English checkpoints.
+CJK_OUTRO_POLICY_VERSION = "cjk-outro-v2-conversational-thanks"
 # English has its own version, so a change to these rules re-transcribes English videos
 # only. POLICY_VERSION is part of every language's fingerprint and stays untouched.
 ENGLISH_POLICY_VERSION = "en-v1"
@@ -282,6 +295,7 @@ def decode_options() -> dict[str, Any]:
 
 __all__ = [
     "DEFAULT_VAD_PARAMETERS",
+    "CJK_OUTRO_POLICY_VERSION",
     "ENGLISH_POLICY_VERSION",
     "POLICY_SOURCE",
     "POLICY_VERSION",

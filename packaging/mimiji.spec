@@ -96,6 +96,10 @@ hiddenimports = [
 ]
 
 excludes = [
+    # Personal startup files of the build machine. They can hold local paths with the
+    # account name, and the frozen app never runs them.
+    "sitecustomize",
+    "usercustomize",
     "tkinter",
     "_tkinter",
     "local_subtitle_tool.gui",  # legacy Tkinter GUI, kept in source only

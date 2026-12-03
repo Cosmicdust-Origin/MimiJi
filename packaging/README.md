@@ -17,6 +17,11 @@ py -3.14 packaging/collect_licenses.py dist/MimiJi
 - `_internal/`: Python 런타임, Qt/QML, CTranslate2·cuDNN, ONNX Runtime, PyAV(FFmpeg DLL)
 - `licenses/`, `THIRD_PARTY_NOTICES.md`: 라이선스 고지
 
+공개할 빌드에 빌드한 PC의 개인 정보가 들어가지 않도록, 개인 시작 파일(`sitecustomize`,
+`usercustomize`)은 번들에서 제외하고 라이선스 수집기는 파이썬 캐시(`.pyc`, `__pycache__`)를
+복사하지 않습니다. 개인 시작 파일은 패키징된 앱이 실행하지 않으므로, 빼도 CUDA 런타임을 찾는 방식은
+달라지지 않습니다.
+
 폴더 전체를 그대로 배포합니다. 단일 파일(onefile) 빌드는 실행할 때마다 수백 MB를 임시 폴더에 풀어
 시작이 느리고 백신 오탐 위험이 커서 사용하지 않습니다. UPX 압축도 같은 이유로 끕니다.
 

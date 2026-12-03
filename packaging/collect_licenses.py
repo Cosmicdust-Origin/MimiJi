@@ -90,6 +90,10 @@ def main(build_dir: Path, work_dir: Path | None = None) -> int:
             relative = Path(str(file))
             if not LICENSE_PATTERN.search(relative.name):
                 continue
+            # pip lists the caches it compiled (e.g. AUTHORS.cpython-314.pyc). They are
+            # no license text and record the local install path.
+            if relative.suffix.lower() == ".pyc" or "__pycache__" in relative.parts:
+                continue
             source = Path(str(distribution.locate_file(file)))
             if not source.is_file():
                 continue

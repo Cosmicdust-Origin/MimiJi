@@ -29,6 +29,7 @@ from .diarization import (
 )
 from .model_manager import inspect_model_cache
 from .policy import (
+    CJK_OUTRO_POLICY_VERSION,
     DEFAULT_VAD_PARAMETERS,
     ENGLISH_POLICY_VERSION,
     POLICY_SOURCE,
@@ -228,6 +229,8 @@ def _settings_fingerprint(
             payload["rescue_decode"] = "direct-gap-triggered-window-context-no-hotwords-v6"
     if language == "en":
         payload["english_policy"] = ENGLISH_POLICY_VERSION
+    elif language in {"ja", "ko"}:
+        payload["cjk_outro_policy"] = CJK_OUTRO_POLICY_VERSION
     text = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 

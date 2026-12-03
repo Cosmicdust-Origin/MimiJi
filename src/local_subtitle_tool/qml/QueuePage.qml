@@ -10,6 +10,8 @@ Item {
     objectName: "queuePage"
     property string dragItemId: ""
     property int dragTargetIndex: -1
+    // The row moved with the keyboard keeps the focus after the list is rebuilt.
+    property string focusItemId: ""
 
     ColumnLayout {
         anchors.fill: parent
@@ -217,7 +219,7 @@ Item {
                     bottomPadding: 8
                     text: bridge.tr("대기 ", bridge.uiLanguage)
                           + bridge.queueWaitingItems.length
-                          + bridge.tr("개 · 손잡이를 끌어 순서를 바꿀 수 있습니다", bridge.uiLanguage)
+                          + bridge.tr("개 · 손잡이를 끌거나 선택해 ↑↓ 키로 순서를 바꿀 수 있습니다", bridge.uiLanguage)
                     color: Theme.inkFaint
                     font.family: Theme.family
                     font.pixelSize: 11
@@ -270,11 +272,27 @@ Item {
                                 Layout.preferredWidth: 34
                                 Layout.preferredHeight: 34
                                 color: dragHover.hovered ? Theme.hover : Theme.paperDeep
-                                border.width: 1
-                                border.color: Theme.line
+                                border.width: activeFocus ? 2 : 1
+                                border.color: activeFocus ? Theme.ink : Theme.line
                                 radius: 5
+                                activeFocusOnTab: true
                                 Accessible.role: Accessible.Button
                                 Accessible.name: bridge.tr("순서 이동", bridge.uiLanguage)
+                                // Up and Down move the row one place, as an alternative to dragging.
+                                Keys.onPressed: event => {
+                                    if (event.key !== Qt.Key_Up && event.key !== Qt.Key_Down)
+                                        return
+                                    event.accepted = true
+                                    const target = index + (event.key === Qt.Key_Up ? -1 : 1)
+                                    if (target < 0 || target >= bridge.queueWaitingItems.length)
+                                        return
+                                    root.focusItemId = waitingRow.modelData.item_id
+                                    bridge.moveQueueItemTo(waitingRow.modelData.item_id, target)
+                                }
+                                Component.onCompleted: {
+                                    if (root.focusItemId === waitingRow.modelData.item_id)
+                                        forceActiveFocus()
+                                }
                                 Text {
                                     anchors.centerIn: parent
                                     text: "≡"

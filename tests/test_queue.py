@@ -94,6 +94,29 @@ class JobQueueTests(unittest.TestCase):
             self.assertEqual(restored.current.status, QueueItemStatus.RUNNING)
             self.assertNotEqual(first.item_id, second.item_id)
 
+    def test_drag_reorder_moves_only_waiting_items_and_keeps_current_slot(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "queue.json"
+            queue = JobQueue(path)
+            current = queue.add(self._config(root, "CURRENT"))
+            first = queue.add(self._config(root, "FIRST"))
+            second = queue.add(self._config(root, "SECOND"))
+            third = queue.add(self._config(root, "THIRD"))
+            queue.start()
+            queue.mark_running(current.item_id)
+
+            queue.move_to(third.item_id, 0)
+
+            self.assertEqual(
+                [item.item_id for item in queue.items],
+                [current.item_id, third.item_id, first.item_id, second.item_id],
+            )
+            restored = JobQueue(path)
+            self.assertEqual(restored.items[0].item_id, current.item_id)
+            with self.assertRaisesRegex(QueueStoreError, "대기 중인 작업만"):
+                restored.move_to(current.item_id, 2)
+
     def test_app_restart_pauses_and_requeues_interrupted_item(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -15,7 +15,11 @@ from PySide6.QtCore import QSettings
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication
 
-from local_subtitle_tool.bridge import REVIEW_AUTO_ACCEPT_SECONDS, AppBridge
+from local_subtitle_tool.bridge import (
+    REVIEW_AUTO_ACCEPT_SECONDS,
+    REVIEW_AUTO_FINISH_SECONDS,
+    AppBridge,
+)
 from local_subtitle_tool.core import JobConfig, JobManifest, JobStatus
 from local_subtitle_tool.jobs import JobRegistry
 from local_subtitle_tool.subtitles import ValidationResult
@@ -130,7 +134,7 @@ class Release098Tests(unittest.TestCase):
             self.assertEqual(restored.jobsFilter, "incomplete")
             self.assertEqual(restored.jobsSort, "created")
 
-    def test_review_inactivity_accepts_model_text_and_continues(self) -> None:
+    def test_review_inactivity_accepts_model_text_then_counts_down_to_finish(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             bridge = self._bridge(root)
@@ -139,11 +143,12 @@ class Release098Tests(unittest.TestCase):
             bridge._review_items = [
                 {"raw_id": 1, "kind": "review", "ko": "번역", "resolved": False}
             ]
+            bridge._arm_review_idle_timer()
             bridge._review_last_activity = time.monotonic() - REVIEW_AUTO_ACCEPT_SECONDS - 1
-            bridge._review_idle_seconds = 1
 
             def mark_resolved() -> None:
                 bridge._review_items = []
+                bridge._arm_review_idle_timer()
 
             with (
                 patch(
@@ -152,14 +157,22 @@ class Release098Tests(unittest.TestCase):
                 ) as accept,
                 patch.object(bridge, "loadReviewItems", side_effect=mark_resolved),
                 patch.object(bridge, "finishReview") as finish,
-                patch(
-                    "local_subtitle_tool.bridge.QTimer.singleShot",
-                    side_effect=lambda _delay, callback: callback(),
-                ),
             ):
                 bridge._tick()
 
-            accept.assert_called_once_with(bridge._review_config, raw_ids=[1])
+                accept.assert_called_once_with(bridge._review_config, raw_ids=[1])
+                finish.assert_not_called()
+                self.assertTrue(bridge.reviewAutoFinishActive)
+                self.assertEqual(
+                    bridge.reviewAutoFinishSeconds,
+                    REVIEW_AUTO_FINISH_SECONDS,
+                )
+
+                bridge._review_last_activity = (
+                    time.monotonic() - REVIEW_AUTO_FINISH_SECONDS - 1
+                )
+                bridge._tick()
+
             finish.assert_called_once()
 
     def test_review_activity_resets_timer_but_held_only_review_does_not_arm(self) -> None:
@@ -180,6 +193,23 @@ class Release098Tests(unittest.TestCase):
             ]
             bridge.noteReviewActivity()
             self.assertFalse(bridge.reviewAutoAcceptActive)
+
+    def test_manually_resolved_review_arms_auto_finish_countdown(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bridge = self._bridge(root)
+            bridge._review_config = self._config(root, "REVIEW")
+            bridge._screen = "review"
+            bridge._review_items = []
+
+            bridge.noteReviewActivity()
+
+            self.assertFalse(bridge.reviewAutoAcceptActive)
+            self.assertTrue(bridge.reviewAutoFinishActive)
+            self.assertEqual(
+                bridge.reviewAutoFinishSeconds,
+                REVIEW_AUTO_FINISH_SECONDS,
+            )
 
     def test_successful_final_validation_plays_one_completion_sound(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

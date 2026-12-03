@@ -12,9 +12,16 @@ Item {
         PageHeader {
             Layout.fillWidth: true
             eyebrow: bridge.code
-            title: bridge.tr("작업이 끝났습니다", bridge.uiLanguage)
+            title: bridge.completedQueueResults.length > 1
+                   ? bridge.completedQueueResults.length + bridge.tr("개 작업이 끝났습니다", bridge.uiLanguage)
+                   : bridge.tr("작업이 끝났습니다", bridge.uiLanguage)
             description: bridge.tr("결과 파일을 저장하고 자동 검사를 마쳤습니다.", bridge.uiLanguage)
             AppButton { text: bridge.tr("새 작업", bridge.uiLanguage); onClicked: bridge.newJob() }
+            AppButton {
+                text: bridge.tr("자막 폴더 열기", bridge.uiLanguage)
+                kind: "primary"
+                onClicked: bridge.openOutputFolder()
+            }
         }
 
         RowLayout {
@@ -30,6 +37,54 @@ Item {
                 spacing: 0
                 Text { text: bridge.tr("실제 작업 시간", bridge.uiLanguage); color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 12 }
                 Text { text: bridge.elapsedText; color: Theme.ink; font.family: Theme.family; font.pixelSize: 29; font.weight: Font.Medium; Layout.topMargin: 7 }
+
+                Text {
+                    visible: bridge.completedQueueResults.length > 1
+                    text: bridge.tr("이번 큐 결과", bridge.uiLanguage)
+                    color: Theme.ink
+                    font.family: Theme.family
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                    Layout.topMargin: 18
+                }
+                ListView {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.min(168, bridge.completedQueueResults.length * 42)
+                    Layout.topMargin: 6
+                    visible: bridge.completedQueueResults.length > 1
+                    clip: true
+                    model: bridge.completedQueueResults
+                    delegate: Item {
+                        required property var modelData
+                        width: ListView.view.width
+                        height: 42
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: 1
+                            color: Theme.line
+                        }
+                        RowLayout {
+                            anchors.fill: parent
+                            spacing: 8
+                            Text {
+                                Layout.fillWidth: true
+                                text: modelData.code
+                                color: Theme.inkSoft
+                                font.family: Theme.family
+                                font.pixelSize: 12
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                            }
+                            AppButton {
+                                text: bridge.tr("폴더 열기", bridge.uiLanguage)
+                                kind: "quiet"
+                                onClicked: bridge.openPath(modelData.output_dir)
+                            }
+                        }
+                    }
+                }
 
                 Column {
                     Layout.fillWidth: true

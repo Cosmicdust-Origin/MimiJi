@@ -27,6 +27,37 @@ Item {
             }
         }
 
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 50
+            visible: bridge.busy && bridge.lastCompletedQueueOutput.length > 0
+            color: Theme.paperDeep
+            border.width: 1
+            border.color: Theme.line
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 14
+                anchors.rightMargin: 10
+                spacing: 12
+                Text {
+                    Layout.fillWidth: true
+                    text: bridge.lastCompletedQueueCode
+                          + bridge.tr(" 완료 · 다음 작업을 진행하고 있습니다.", bridge.uiLanguage)
+                    color: Theme.inkSoft
+                    font.family: Theme.family
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+                AppButton {
+                    text: bridge.tr("방금 완료한 폴더 열기", bridge.uiLanguage)
+                    kind: "quiet"
+                    onClicked: bridge.openPath(bridge.lastCompletedQueueOutput)
+                }
+            }
+        }
+
         RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true

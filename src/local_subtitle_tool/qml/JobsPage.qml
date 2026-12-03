@@ -15,7 +15,7 @@ Item {
         PageHeader {
             Layout.fillWidth: true
             eyebrow: "Saved jobs"
-            title: bridge.tr("이전 작업", bridge.uiLanguage)
+            title: bridge.tr("작업 기록", bridge.uiLanguage)
             description: bridge.jobsFilter === "all"
                          ? bridge.tr("완료된 작업과 이어갈 작업을 함께 표시합니다.", bridge.uiLanguage)
                          : bridge.tr("완료되지 않은 작업은 마지막 안전 지점부터 이어집니다.", bridge.uiLanguage)

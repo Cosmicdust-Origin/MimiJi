@@ -95,6 +95,11 @@ class Release0100Tests(unittest.TestCase):
 
             self.assertFalse(queue.active)
             self.assertTrue(all(item.status == QueueItemStatus.COMPLETED for item in queue.items))
+            self.assertEqual(bridge.screen, "done")
+            self.assertEqual(
+                [item["code"] for item in bridge.completedQueueResults],
+                ["A", "B"],
+            )
             sound.assert_called_once_with()
 
     def test_usage_limit_pauses_queue_and_does_not_start_next_job(self) -> None:

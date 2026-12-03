@@ -137,7 +137,7 @@ Item {
                         spacing: 6
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: bridge.tr("영상을 끌어 놓으면 바로 큐에 추가합니다.", bridge.uiLanguage)
+                            text: bridge.tr("영상을 끌어 놓으면 작업 큐에 준비합니다.", bridge.uiLanguage)
                             color: Theme.ink
                             font.family: Theme.family
                             font.pixelSize: 14
@@ -145,7 +145,7 @@ Item {
                         }
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: bridge.tr("여러 개도 놓은 순서대로 추가하며, 지금의 번역 설정을 적용합니다.", bridge.uiLanguage)
+                            text: bridge.tr("여러 개도 놓은 순서대로 추가하며, 이 화면에서 바로 시작할 수 있습니다.", bridge.uiLanguage)
                             color: Theme.inkFaint
                             font.family: Theme.family
                             font.pixelSize: 12
@@ -163,6 +163,66 @@ Item {
                         enabled: !bridge.busy && !bridge.resumeSettingsMode
                         cursorShape: Qt.PointingHandCursor
                         onClicked: bridge.chooseVideo()
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 12
+                    Layout.preferredHeight: queuedPreview.implicitHeight + 24
+                    visible: bridge.queueWaitingItems.length > 0 && !bridge.queueActive
+                    color: Theme.paperDeep
+                    border.width: 1
+                    border.color: Theme.line
+                    radius: 5
+
+                    ColumnLayout {
+                        id: queuedPreview
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: 12
+                        spacing: 6
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text {
+                                Layout.fillWidth: true
+                                text: bridge.tr("시작할 작업", bridge.uiLanguage)
+                                color: Theme.ink
+                                font.family: Theme.family
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                            }
+                            Text {
+                                text: bridge.queueWaitingItems.length + bridge.tr("개 대기 중", bridge.uiLanguage)
+                                color: Theme.inkSoft
+                                font.family: Theme.family
+                                font.pixelSize: 12
+                            }
+                        }
+
+                        Repeater {
+                            model: bridge.queueWaitingItems.slice(0, 3)
+                            delegate: Text {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                text: "· " + modelData.code
+                                color: Theme.inkFaint
+                                font.family: Theme.family
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
+                        }
+                        Text {
+                            visible: bridge.queueWaitingItems.length > 3
+                            text: bridge.tr("그 밖에 ", bridge.uiLanguage)
+                                  + (bridge.queueWaitingItems.length - 3)
+                                  + bridge.tr("개", bridge.uiLanguage)
+                            color: Theme.inkFaint
+                            font.family: Theme.family
+                            font.pixelSize: 11
+                        }
                     }
                 }
                 Item { Layout.fillHeight: true }
@@ -387,6 +447,8 @@ Item {
                    ? bridge.tr("고급 설정에서 화자 분리를 준비하십시오.", bridge.uiLanguage)
                    : bridge.canStart
                      ? bridge.tr("작업을 시작할 수 있습니다.", bridge.uiLanguage)
+                     : bridge.queueCanStart
+                       ? bridge.queuePendingCount + bridge.tr("개 작업을 시작할 수 있습니다.", bridge.uiLanguage)
                      : bridge.tr("영상과 출력 폴더를 선택하십시오.", bridge.uiLanguage)
             detail: bridge.resumeSettingsMode
                     ? bridge.tr("완료된 배치와 보류 배치는 자동으로 다시 요청하지 않습니다.", bridge.uiLanguage)
@@ -394,18 +456,37 @@ Item {
                       + " · " + bridge.tr("큐", bridge.uiLanguage) + " "
                       + bridge.queueCount + "/" + bridge.queueCapacity
             AppButton {
-                visible: !bridge.resumeSettingsMode
+                visible: !bridge.resumeSettingsMode && bridge.canStart
                 text: bridge.tr("큐에 추가", bridge.uiLanguage)
                 enabled: bridge.canStart && bridge.queueCanAdd
                 onClicked: bridge.enqueueJob()
             }
             AppButton {
-                text: bridge.resumeSettingsMode ? bridge.tr("새 설정으로 이어하기", bridge.uiLanguage) : bridge.tr("자막 생성", bridge.uiLanguage)
+                visible: !bridge.resumeSettingsMode && bridge.queueCount > 0
+                text: bridge.tr("작업 큐 보기", bridge.uiLanguage)
+                kind: "quiet"
+                onClicked: bridge.showScreen("queue")
+            }
+            AppButton {
+                text: bridge.resumeSettingsMode
+                      ? bridge.tr("새 설정으로 이어하기", bridge.uiLanguage)
+                      : bridge.canStart
+                        ? bridge.tr("이 영상 자막 생성", bridge.uiLanguage)
+                        : bridge.queueCanStart
+                          ? bridge.queuePendingCount + bridge.tr("개 작업 시작", bridge.uiLanguage)
+                          : bridge.tr("자막 생성", bridge.uiLanguage)
                 kind: "primary"
-                enabled: bridge.canStart
-                onClicked: bridge.resumeSettingsMode
-                           ? bridge.startResumeWithChangedSettings()
-                           : bridge.startJob()
+                enabled: bridge.resumeSettingsMode
+                         ? bridge.canStart
+                         : bridge.canStart || bridge.queueCanStart
+                onClicked: {
+                    if (bridge.resumeSettingsMode)
+                        bridge.startResumeWithChangedSettings()
+                    else if (bridge.canStart)
+                        bridge.startJob()
+                    else
+                        bridge.startQueue()
+                }
             }
         }
     }

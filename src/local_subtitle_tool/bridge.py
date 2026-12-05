@@ -116,6 +116,18 @@ DEFAULT_SPEED = {"codex": "fast", "claude": "standard"}
 SPEED_OPTIONS = ["standard", "fast"]
 JOB_FILTER_OPTIONS = frozenset({"all", "incomplete"})
 JOB_SORT_OPTIONS = frozenset({"recent", "completed", "created"})
+# Color themes: id -> is it a dark theme. The colors themselves live in qml/Theme.qml and a
+# test keeps both lists equal.
+THEMES: dict[str, bool] = {
+    "hud-blue": True,
+    "matrix-green": True,
+    "ivory": False,
+    "pink": False,
+    "white": False,
+    "sage": False,
+}
+DEFAULT_DARK_THEME = "hud-blue"
+DEFAULT_LIGHT_THEME = "ivory"
 REVIEW_AUTO_ACCEPT_SECONDS = 60
 REVIEW_AUTO_FINISH_SECONDS = 60
 QUEUE_START_DELAY_MS = 350
@@ -331,7 +343,7 @@ class AppBridge(QObject):
             self._settings.value("diarization/srt_labels", False, type=bool)
         )
         self._diarization_busy = False
-        self._dark_mode = bool(self._settings.value("ui/dark_mode", True, type=bool))
+        self._load_theme()
         self._ui_language = str(self._settings.value("ui/language", "ko"))
         if self._ui_language not in UI_LANGUAGES:
             self._ui_language = "ko"
@@ -754,20 +766,53 @@ class AppBridge(QObject):
     def _phase_from_worker(self, text: str) -> None:
         self._updateRequested.emit({"request_phase_event": text})
 
+    def _load_theme(self) -> None:
+        """Read the saved theme; a profile from before color themes only knows dark/light."""
+
+        dark = bool(self._settings.value("ui/dark_mode", True, type=bool))
+        last_dark = str(self._settings.value("ui/theme_dark", DEFAULT_DARK_THEME))
+        last_light = str(self._settings.value("ui/theme_light", DEFAULT_LIGHT_THEME))
+        self._last_dark_theme = last_dark if THEMES.get(last_dark) is True else DEFAULT_DARK_THEME
+        self._last_light_theme = (
+            last_light if THEMES.get(last_light) is False else DEFAULT_LIGHT_THEME
+        )
+        saved = str(self._settings.value("ui/theme", ""))
+        if saved in THEMES:
+            self._theme = saved
+        else:
+            self._theme = self._last_dark_theme if dark else self._last_light_theme
+
+    @Property(str, notify=themeChanged)
+    def theme(self) -> str:
+        return self._theme
+
+    @theme.setter
+    def theme(self, value: str) -> None:
+        if value not in THEMES or value == self._theme:
+            return
+        self._theme = value
+        if THEMES[value]:
+            self._last_dark_theme = value
+        else:
+            self._last_light_theme = value
+        # A display preference: saved immediately, independent of "설정 저장".
+        self._settings.setValue("ui/theme", value)
+        self._settings.setValue("ui/theme_dark", self._last_dark_theme)
+        self._settings.setValue("ui/theme_light", self._last_light_theme)
+        self._settings.setValue("ui/dark_mode", THEMES[value])
+        self._settings.sync()
+        self.themeChanged.emit()
+
     @Property(bool, notify=themeChanged)
     def darkMode(self) -> bool:
-        return self._dark_mode
+        return THEMES[self._theme]
 
     @darkMode.setter
     def darkMode(self, value: bool) -> None:
-        normalized = bool(value)
-        if normalized == self._dark_mode:
+        # The quick toggle: switch to the last theme used on the other side.
+        if bool(value) == THEMES[self._theme]:
             return
-        self._dark_mode = normalized
-        # A display preference: saved immediately, independent of "설정 저장".
-        self._settings.setValue("ui/dark_mode", normalized)
-        self._settings.sync()
-        self.themeChanged.emit()
+        self.theme = self._last_dark_theme if value else self._last_light_theme
 
     @Property(str, constant=True)
     def appName(self) -> str:
@@ -1096,6 +1141,7 @@ class AppBridge(QObject):
             "queue": "작업 큐",
             "jobs": "작업 기록",
             "diagnostic": "환경 진단",
+            "general": "일반 설정",
             "settings": "고급 설정",
             "done": f"{self._code or '작업'} · 최근 결과",
             "review": f"{self._code or '작업'} · 번역 검토",
@@ -1340,7 +1386,7 @@ class AppBridge(QObject):
 
     @Slot(str)
     def showScreen(self, screen: str) -> None:
-        if self._busy and screen not in {"running", "queue", "done"}:
+        if self._busy and screen not in {"running", "queue", "done", "general"}:
             return
         if screen not in {
             "home",
@@ -1348,6 +1394,7 @@ class AppBridge(QObject):
             "queue",
             "jobs",
             "diagnostic",
+            "general",
             "settings",
             "done",
             "review",

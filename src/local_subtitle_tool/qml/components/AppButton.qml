@@ -41,12 +41,12 @@ Control {
             anchors.margins: -3
             radius: face.radius + 3
             color: Theme.accentGlow
-            visible: Theme.dark && control.kind === "primary" && control.enabled
+            visible: control.kind === "primary" && control.enabled
         }
         Rectangle {
             id: face
             anchors.fill: parent
-            radius: Theme.dark ? 2 : 5
+            radius: Theme.radius
             color: control.kind === "primary" && !control.enabled ? Theme.paperDeep
                  : control.kind === "primary" ? (mouse.containsMouse ? Theme.primaryHover : Theme.primary)
                  : control.kind === "danger" && mouse.containsMouse ? Theme.dangerSoft

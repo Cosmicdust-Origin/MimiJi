@@ -9,10 +9,9 @@ Item {
     default property alias actions: actionArea.data
     implicitHeight: 62
 
-    // The HUD footer is a band in the rail color; the light theme keeps it open.
+    // The footer is a band in the rail color.
     Rectangle {
         anchors.fill: parent
-        visible: Theme.dark
         color: Theme.rail
     }
 

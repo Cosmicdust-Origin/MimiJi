@@ -66,6 +66,7 @@ from .queue import (
 from .subtitles import ValidationResult, build_and_validate
 from .transcriber import TranscriptionCancelled, transcribe
 from .translator import (
+    AUTO_OMIT_REASON,
     UNCONFIRMED_OMISSION_REASON,
     TranslationCancelled,
     TranslationPartialError,
@@ -343,6 +344,8 @@ class AppBridge(QObject):
         self._codex_sessions = bool(
             self._settings.value("translation/codex_sessions", True, type=bool)
         )
+        # Off by default: with no input for a minute the review screen settles itself.
+        self._strict_review = bool(self._settings.value("review/strict", False, type=bool))
         self._language_pair = str(self._settings.value("translation/language_pair", "ja-ko"))
         if self._language_pair not in DIRECTIONS:
             self._language_pair = "ja-ko"
@@ -708,6 +711,22 @@ class AppBridge(QObject):
         self._settings.setValue("translation/codex_sessions", normalized)
         self._settings.sync()
         self.formChanged.emit()
+
+    @Property(bool, notify=formChanged)
+    def strictReview(self) -> bool:
+        return self._strict_review
+
+    @strictReview.setter
+    def strictReview(self, value: bool) -> None:
+        normalized = bool(value)
+        if normalized == self._strict_review:
+            return
+        self._strict_review = normalized
+        self._settings.setValue("review/strict", normalized)
+        self._settings.sync()
+        self.formChanged.emit()
+        self.reviewChanged.emit()
+        self._arm_review_idle_timer()
 
     @Property(str, notify=stateChanged)
     def requestPhase(self) -> str:
@@ -1881,12 +1900,13 @@ class AppBridge(QObject):
         if self.reviewUnresolvedCount == 0:
             mode = "finish"
             seconds = REVIEW_AUTO_FINISH_SECONDS
-        elif self._review_auto_accept_ids():
-            mode = "accept"
-            seconds = REVIEW_AUTO_ACCEPT_SECONDS
-        else:
+        elif self._strict_review and not self._review_auto_accept_ids():
+            # Strict review waits for a person; nothing here can settle itself.
             self._stop_review_idle_timer()
             return
+        else:
+            mode = "accept"
+            seconds = REVIEW_AUTO_ACCEPT_SECONDS
         self._review_last_activity = time.monotonic()
         self._review_idle_seconds = seconds
         self._review_idle_mode = mode
@@ -1906,17 +1926,22 @@ class AppBridge(QObject):
             or self._screen != "review"
             or self._busy
             or self._review_busy
-            or not safe_ids
+            or (self._strict_review and not safe_ids)
         ):
             self._stop_review_idle_timer()
             return
         self._stop_review_idle_timer()
-        try:
-            accepted, skipped = accept_model_translations(config, raw_ids=safe_ids)
-        except (OSError, ValueError) as exc:
-            self._notify(f"모델 번역을 자동 채택하지 못했습니다: {exc}")
+        accepted, skipped = 0, []
+        if safe_ids:
+            try:
+                accepted, skipped = accept_model_translations(config, raw_ids=safe_ids)
+            except (OSError, ValueError) as exc:
+                self._notify(f"모델 번역을 자동 채택하지 못했습니다: {exc}")
+                return
+            self.loadReviewItems()
+        if not self._strict_review:
+            self._omit_remaining_review_items(config, accepted)
             return
-        self.loadReviewItems()
         if accepted:
             self._notify(f"1분 동안 입력이 없어 모델 번역 {accepted}개를 자동 채택했습니다.")
         if self.reviewUnresolvedCount == 0:
@@ -1928,6 +1953,49 @@ class AppBridge(QObject):
             self._notify(
                 f"자동 채택할 수 없는 {self.reviewUnresolvedCount}개가 남아 수동 확인이 필요합니다."
             )
+
+    def _omit_remaining_review_items(self, config: JobConfig, accepted: int) -> None:
+        """Non-strict review: what was not accepted after a minute of silence is dropped."""
+
+        remaining = [item for item in self._review_items if not item.get("resolved")]
+        held = sum(1 for item in remaining if item.get("kind") == "held")
+        try:
+            omitted = (
+                omit_review_items(
+                    config,
+                    [int(item["raw_id"]) for item in remaining],
+                    reason=AUTO_OMIT_REASON,
+                )
+                if remaining
+                else 0
+            )
+        except (OSError, ValueError) as exc:
+            self._notify(f"확인이 필요한 항목을 자동으로 삭제하지 못했습니다: {exc}")
+            return
+        _logger.info(
+            "검토 화면 무입력 정리: 채택 %d개, 삭제 %d개(보류 배치 %d줄 포함)",
+            accepted,
+            omitted,
+            held,
+        )
+        self.loadReviewItems()
+        if omitted and accepted:
+            text = (
+                f"1분 동안 입력이 없어 모델 번역 {accepted}개를 채택하고 "
+                f"{omitted}개를 자막에서 삭제했습니다."
+            )
+        elif omitted:
+            text = f"1분 동안 입력이 없어 확인이 필요한 {omitted}개를 자막에서 삭제했습니다."
+        elif accepted:
+            text = f"1분 동안 입력이 없어 모델 번역 {accepted}개를 자동 채택했습니다."
+        else:
+            return
+        if held:
+            text += (
+                f" 이 중 {held}줄은 번역 배치가 보류된 줄입니다. "
+                "직접 확인하려면 설정에서 엄밀 검토를 켜십시오."
+            )
+        self._notify(text)
 
     @Slot()
     def loadReviewItems(self) -> None:
@@ -2053,6 +2121,19 @@ class AppBridge(QObject):
                 and item.get("auto_accept_safe", True)
             )
         ]
+
+    @Property(int, notify=reviewChanged)
+    def reviewAutoDeleteCount(self) -> int:
+        """Unresolved lines that the one-minute rule drops (never any in strict review)."""
+
+        if self._strict_review:
+            return 0
+        safe = set(self._review_auto_accept_ids())
+        return sum(
+            1
+            for item in self._review_items
+            if not item.get("resolved") and int(item["raw_id"]) not in safe
+        )
 
     @Property(int, notify=reviewChanged)
     def reviewUnsafeAutoAcceptCount(self) -> int:
@@ -2572,6 +2653,7 @@ class AppBridge(QObject):
         self._settings.setValue("diarization/alignment", self._diarization_alignment)
         self._settings.setValue("diarization/device", self._diarization_device)
         self._settings.setValue("diarization/srt_labels", self._diarization_srt_labels)
+        self._settings.setValue("review/strict", self._strict_review)
         self._settings.sync()
         self._notify("설정을 저장했습니다.")
 
@@ -2588,7 +2670,9 @@ class AppBridge(QObject):
         self._diarization_alignment = "basic"
         self._diarization_device = "auto"
         self._diarization_srt_labels = False
+        self._strict_review = False
         self.formChanged.emit()
+        self.reviewChanged.emit()
 
     @Slot(str)
     def openPath(self, value: str) -> None:

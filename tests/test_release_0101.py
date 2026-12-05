@@ -136,6 +136,7 @@ class RescueReviewBridgeTests(unittest.TestCase):
             video.touch()
             config = JobConfig(video_path=video, code="REVIEW", output_dir=root / "output")
             bridge = self._bridge(root)
+            bridge.strictReview = True  # the default also drops the risky row
             bridge._review_config = config
             bridge._screen = "review"
             bridge._review_items = [
@@ -171,6 +172,7 @@ class RescueReviewBridgeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             bridge = self._bridge(root)
+            bridge.strictReview = True  # strict review keeps risky rows for a person
             video = root / "REVIEW.mp4"
             video.touch()
             bridge._review_config = JobConfig(

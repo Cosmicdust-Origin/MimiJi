@@ -259,6 +259,29 @@ Item {
                     }
                     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.lineDark }
 
+                    Text { text: bridge.tr("번역 검토", bridge.uiLanguage); color: Theme.ink; font.family: Theme.family; font.pixelSize: 15; font.weight: Font.DemiBold; Layout.topMargin: 22 }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumHeight: 58
+                        SettingLabel {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 320
+                            title: bridge.tr("엄밀 검토", bridge.uiLanguage)
+                            detail: bridge.strictReview
+                                    ? bridge.tr("켬: 직접 확인이 필요한 항목은 사용자가 채택·수정·삭제할 때까지 남겨 둡니다. 안전한 모델 번역만 1분 뒤 자동 채택합니다.", bridge.uiLanguage)
+                                    : bridge.tr("끔(기본): 검토 화면에서 1분 동안 입력이 없으면 안전한 모델 번역은 채택하고 나머지는 자막에서 삭제한 뒤, 1분 더 기다렸다가 자막을 만듭니다.", bridge.uiLanguage)
+                        }
+                        ChoiceBox {
+                            objectName: "strictReviewChoice"
+                            Layout.preferredWidth: 210
+                            model: [bridge.tr("끔 (기본)", bridge.uiLanguage), bridge.tr("켬", bridge.uiLanguage)]
+                            currentIndex: bridge.strictReview ? 1 : 0
+                            enabled: !bridge.busy
+                            onActivated: bridge.strictReview = currentIndex === 1
+                        }
+                    }
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.lineDark }
+
                     Text { text: bridge.tr("복구", bridge.uiLanguage); color: Theme.ink; font.family: Theme.family; font.pixelSize: 15; font.weight: Font.DemiBold; Layout.topMargin: 22 }
                     RowLayout {
                         Layout.fillWidth: true

@@ -2870,8 +2870,20 @@ def save_manual_translation(
     return resolution
 
 
-def omit_review_items(config: JobConfig, raw_ids: list[int]) -> int:
-    """User decision: drop these lines from the subtitles (moans, noise, misheard lines)."""
+AUTO_OMIT_REASON = "검토 화면에서 1분 동안 입력이 없어 자막에서 자동 제외"
+
+
+def omit_review_items(
+    config: JobConfig,
+    raw_ids: list[int],
+    *,
+    reason: str = "검토 화면에서 자막에서 제외",
+) -> int:
+    """User decision: drop these lines from the subtitles (moans, noise, misheard lines).
+
+    The review screen also calls this on the user's behalf after a minute without input
+    (not in strict review); that case passes its own ``reason`` so reports can tell them apart.
+    """
 
     by_id = {int(item["id"]): item for item in _load_raw_segments(JobPaths(config))}
     entries = [
@@ -2880,7 +2892,7 @@ def omit_review_items(config: JobConfig, raw_ids: list[int]) -> int:
             action="omitted",
             ja_fixed=str(by_id[raw_id].get("text", "")).strip(),
             ko="",
-            reason="검토 화면에서 자막에서 제외",
+            reason=reason,
             processing_kind="review_omit",
         )
         for raw_id in raw_ids

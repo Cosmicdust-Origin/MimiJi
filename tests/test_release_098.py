@@ -179,6 +179,7 @@ class Release098Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             bridge = self._bridge(root)
+            bridge.strictReview = True  # the default would drop held rows after a minute
             bridge._review_config = self._config(root, "REVIEW")
             bridge._screen = "review"
             bridge._review_items = [

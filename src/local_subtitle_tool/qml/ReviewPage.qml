@@ -53,7 +53,7 @@ Item {
             Text {
                 visible: bridge.reviewAutoAcceptActive
                 text: bridge.reviewAutoAcceptSeconds
-                      + bridge.tr("초 후 자동 채택", bridge.uiLanguage)
+                      + bridge.tr(bridge.strictReview ? "초 후 자동 채택" : "초 후 자동 처리", bridge.uiLanguage)
                 color: Theme.inkSoft
                 font.family: Theme.family
                 font.pixelSize: 12
@@ -119,7 +119,19 @@ Item {
                 }
                 Text {
                     Layout.fillWidth: true
-                    visible: bridge.reviewUnsafeAutoAcceptCount > 0
+                    visible: bridge.reviewAutoDeleteCount > 0
+                    text: bridge.tr("아무 입력이 없으면 ", bridge.uiLanguage)
+                          + bridge.reviewAutoDeleteCount
+                          + bridge.tr("개를 자막에서 삭제하고 계속합니다. 직접 채택·수정하려면 지금 처리하십시오.", bridge.uiLanguage)
+                    color: Theme.danger
+                    font.family: Theme.family
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
+                    wrapMode: Text.WordWrap
+                }
+                Text {
+                    Layout.fillWidth: true
+                    visible: bridge.strictReview && bridge.reviewUnsafeAutoAcceptCount > 0
                     text: bridge.tr("직접 확인이 필요한 항목 ", bridge.uiLanguage)
                           + bridge.reviewUnsafeAutoAcceptCount
                           + bridge.tr("개는 자동 채택하지 않습니다. 직접 채택·수정·삭제하십시오.", bridge.uiLanguage)

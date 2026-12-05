@@ -5,14 +5,14 @@ import QtQuick
 // dark themes stay consistent. `dark` is bound to bridge.darkMode in Main.qml.
 //
 // The dark theme is a blue HUD: a near-black navy canvas with one cyan accent. Body text
-// keeps its contrast (ink 14:1, inkSoft 7.5:1, inkFaint 5:1 on canvas); the accent is used
+// keeps its contrast (ink 16:1, inkSoft 8:1, inkFaint 5.5:1 on the page); the accent is used
 // for state (selection, progress, focus, primary action), never for long text.
 QtObject {
     property bool dark: true
 
     readonly property color canvas: dark ? "#03070d" : "#eeede9"
-    readonly property color paper: dark ? "#06101a" : "#fbfbf9"
-    readonly property color paperDeep: dark ? "#0a1827" : "#f5f4f0"
+    readonly property color paper: dark ? "#03070d" : "#fbfbf9"
+    readonly property color paperDeep: dark ? "#08121e" : "#f5f4f0"
     readonly property color rail: dark ? "#040a12" : "#f7f6f3"
     readonly property color hover: dark ? "#0e2236" : "#efeee9"
     readonly property color selection: dark ? "#10294a" : "#e4e2dc"
@@ -24,8 +24,8 @@ QtObject {
     readonly property color line: dark ? "#12304a" : "#dad8d2"
     readonly property color lineDark: dark ? "#1c5a8a" : "#bdbab3"
 
-    readonly property color danger: dark ? "#ff6b7d" : "#a13e39"
-    readonly property color dangerSoft: dark ? "#2a0d14" : "#f5eae8"
+    readonly property color danger: dark ? "#ff5468" : "#a13e39"
+    readonly property color dangerSoft: dark ? "#2a0d12" : "#f5eae8"
     readonly property color dangerLine: dark ? "#7a3340" : "#c9a5a1"
 
     // Accent: state and emphasis. Cyan on the dark canvas, a deeper blue on light paper so

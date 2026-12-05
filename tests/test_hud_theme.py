@@ -96,13 +96,13 @@ class HudThemeTests(unittest.TestCase):
     def test_the_accent_keeps_its_contrast_on_both_canvases(self) -> None:
         # Dark: accent on the canvas and on a panel; light: the deeper accent on paper.
         self.assertGreaterEqual(contrast("#27c8ff", "#03070d"), 7.0)
-        self.assertGreaterEqual(contrast("#27c8ff", "#0a1827"), 7.0)
+        self.assertGreaterEqual(contrast("#27c8ff", "#08121e"), 7.0)
         self.assertGreaterEqual(contrast("#0a6a9c", "#fbfbf9"), 4.5)
         # Faint text on the dark canvas and panels stays readable.
         self.assertGreaterEqual(contrast("#6a8fa8", "#03070d"), 4.5)
-        self.assertGreaterEqual(contrast("#6a8fa8", "#0a1827"), 4.5)
-        self.assertGreaterEqual(contrast("#86aec6", "#0a1827"), 7.0)
-        self.assertGreaterEqual(contrast("#d6eefc", "#0a1827"), 12.0)
+        self.assertGreaterEqual(contrast("#6a8fa8", "#08121e"), 4.5)
+        self.assertGreaterEqual(contrast("#86aec6", "#08121e"), 7.0)
+        self.assertGreaterEqual(contrast("#d6eefc", "#08121e"), 12.0)
 
     def test_the_running_screen_shows_the_progress_widgets(self) -> None:
         self.bridge._busy = True

@@ -56,7 +56,7 @@ ApplicationWindow {
         id: gridBackdrop
         anchors.fill: parent
         visible: Theme.dark
-        opacity: 0.22
+        opacity: 0.28
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
         onVisibleChanged: requestPaint()

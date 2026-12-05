@@ -75,6 +75,18 @@ ApplicationWindow {
                 ctx.lineTo(width, y)
             }
             ctx.stroke()
+            // Fade the grid out from the upper right so it is barely there elsewhere.
+            const radius = height * 0.69
+            ctx.save()
+            ctx.globalCompositeOperation = "destination-in"
+            ctx.translate(width * 0.7, height * 0.3)
+            ctx.scale(width / height, 1)
+            const fade = ctx.createRadialGradient(0, 0, 0, 0, 0, radius)
+            fade.addColorStop(0, "rgba(0, 0, 0, 1)")
+            fade.addColorStop(1, "rgba(0, 0, 0, 0)")
+            ctx.fillStyle = fade
+            ctx.fillRect(-width, -height, width * 3, height * 3)
+            ctx.restore()
         }
     }
 

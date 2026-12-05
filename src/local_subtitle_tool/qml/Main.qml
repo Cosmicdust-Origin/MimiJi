@@ -35,8 +35,8 @@ ApplicationWindow {
 
     Binding {
         target: Theme
-        property: "dark"
-        value: bridge.darkMode
+        property: "name"
+        value: bridge.theme
     }
 
     function screenIndex(name) {
@@ -48,6 +48,7 @@ ApplicationWindow {
         if (name === "settings") return 5
         if (name === "done") return 6
         if (name === "review") return 7
+        if (name === "general") return 8
         return 0
     }
 
@@ -55,11 +56,15 @@ ApplicationWindow {
     Canvas {
         id: gridBackdrop
         anchors.fill: parent
-        visible: Theme.dark
-        opacity: 0.28
+        visible: Theme.gridOpacity > 0
+        opacity: Theme.gridOpacity
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
         onVisibleChanged: requestPaint()
+        Connections {
+            target: Theme
+            function onNameChanged() { gridBackdrop.requestPaint() }
+        }
         onPaint: {
             const ctx = getContext("2d")
             ctx.reset()
@@ -215,6 +220,7 @@ ApplicationWindow {
                     NavButton { Layout.fillWidth: true; text: bridge.tr("작업 기록", bridge.uiLanguage); selected: bridge.screen === "jobs"; enabled: !bridge.busy; onClicked: bridge.showScreen("jobs") }
                     Text { text: "// " + bridge.tr("시스템", bridge.uiLanguage); color: Theme.inkFaint; font.family: Theme.mono; font.pixelSize: 11; font.letterSpacing: 1.2; Layout.leftMargin: 8; Layout.topMargin: 16; Layout.bottomMargin: 7 }
                     NavButton { Layout.fillWidth: true; text: bridge.tr("환경 진단", bridge.uiLanguage); selected: bridge.screen === "diagnostic"; enabled: !bridge.busy; onClicked: bridge.showScreen("diagnostic") }
+                    NavButton { Layout.fillWidth: true; text: bridge.tr("일반 설정", bridge.uiLanguage); selected: bridge.screen === "general"; enabled: true; onClicked: bridge.showScreen("general") }
                     NavButton { Layout.fillWidth: true; text: bridge.tr("고급 설정", bridge.uiLanguage); selected: bridge.screen === "settings"; enabled: !bridge.busy; onClicked: bridge.showScreen("settings") }
                     NavButton { Layout.fillWidth: true; text: bridge.tr("최근 결과", bridge.uiLanguage); selected: bridge.screen === "done"; enabled: !bridge.busy && bridge.resultFiles.length > 0; onClicked: bridge.showScreen("done") }
                     Item { Layout.fillHeight: true }
@@ -243,6 +249,7 @@ ApplicationWindow {
                 Item { SettingsPage { anchors.fill: parent; anchors.leftMargin: pages.sideMargin; anchors.rightMargin: pages.sideMargin; anchors.topMargin: pages.topGap; anchors.bottomMargin: pages.bottomGap } }
                 Item { DonePage { anchors.fill: parent; anchors.leftMargin: pages.sideMargin; anchors.rightMargin: pages.sideMargin; anchors.topMargin: pages.topGap; anchors.bottomMargin: pages.bottomGap } }
                 Item { ReviewPage { anchors.fill: parent; anchors.leftMargin: pages.sideMargin; anchors.rightMargin: pages.sideMargin; anchors.topMargin: pages.topGap; anchors.bottomMargin: pages.bottomGap } }
+                Item { GeneralPage { anchors.fill: parent; anchors.leftMargin: pages.sideMargin; anchors.rightMargin: pages.sideMargin; anchors.topMargin: pages.topGap; anchors.bottomMargin: pages.bottomGap } }
             }
         }
     }
@@ -256,9 +263,9 @@ ApplicationWindow {
         anchors.topMargin: 56
         anchors.rightMargin: 20
         color: Theme.notice
-        border.width: Theme.dark ? 1 : 0
+        border.width: 1
         border.color: Theme.noticeLine
-        radius: Theme.dark ? 2 : 5
+        radius: Theme.radius
         opacity: 0
         visible: opacity > 0
         z: 100

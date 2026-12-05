@@ -352,6 +352,27 @@ class JobQueue:
             self._save()
         return removed
 
+    def clear_completed_before(self, cutoff: datetime) -> int:
+        """Drop completed items that finished before ``cutoff`` (the work itself stays)."""
+
+        def old(item: QueueItem) -> bool:
+            if item.status != QueueItemStatus.COMPLETED:
+                return False
+            try:
+                finished = datetime.fromisoformat(item.completed_at or item.updated_at)
+            except ValueError:
+                return False
+            if finished.tzinfo is None:
+                finished = finished.replace(tzinfo=UTC)
+            return finished < cutoff
+
+        before = len(self.items)
+        self.items = [item for item in self.items if not old(item)]
+        removed = before - len(self.items)
+        if removed:
+            self._save()
+        return removed
+
     def finish_if_empty(self) -> bool:
         if self.active and self.next_waiting() is None and self.current is None:
             self.active = False

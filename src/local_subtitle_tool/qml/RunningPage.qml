@@ -72,6 +72,34 @@ Item {
 
                 RowLayout {
                     Layout.fillWidth: true
+                    spacing: 26
+
+                    TickRing {
+                        Layout.preferredWidth: 190
+                        Layout.preferredHeight: 190
+                        value: bridge.overallProgress
+                        ColumnLayout {
+                            anchors.centerIn: parent
+                            spacing: 0
+                            Text {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: Math.round(bridge.overallProgress * 100) + "%"
+                                color: Theme.accent
+                                font.family: Theme.mono
+                                font.pixelSize: 40
+                                font.weight: Font.Light
+                            }
+                            Text {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: "OVERALL"
+                                color: Theme.inkFaint
+                                font.family: Theme.mono
+                                font.pixelSize: 10
+                                font.letterSpacing: 2.0
+                            }
+                        }
+                    }
+
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 5
@@ -85,48 +113,61 @@ Item {
                             text: root.phaseNames[Math.max(0, Math.min(3, bridge.phaseIndex))]
                             color: Theme.ink
                             font.family: Theme.family
-                            font.pixelSize: 19
+                            font.pixelSize: 20
                             font.weight: Font.DemiBold
                         }
-                    }
-                    Text {
-                        text: Math.round(bridge.overallProgress * 100) + "%"
-                        color: Theme.ink
-                        font.family: Theme.family
-                        font.pixelSize: 42
-                        font.weight: Font.Medium
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 2
-                    Layout.topMargin: 20
-                    color: Theme.line
-                    Rectangle {
-                        width: parent.width * bridge.overallProgress
-                        height: parent.height
-                        color: Theme.ink
+                        Item {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 84
+                            Layout.topMargin: 10
+                            Rectangle {
+                                anchors.fill: parent
+                                color: Theme.paperDeep
+                            }
+                            Waveform {
+                                anchors.fill: parent
+                                anchors.margins: 10
+                                running: bridge.busy
+                            }
+                            BracketFrame {}
+                        }
                     }
                 }
 
                 RowLayout {
                     Layout.fillWidth: true
-                    Layout.topMargin: 16
-                    spacing: 0
+                    Layout.topMargin: 22
+                    spacing: 14
                     Repeater {
                         model: root.phaseNames
                         delegate: ColumnLayout {
                             required property string modelData
                             required property int index
                             Layout.fillWidth: true
+                            Layout.preferredWidth: 1
                             spacing: 3
-                            Text {
-                                text: modelData
-                                color: index === bridge.phaseIndex ? Theme.ink : Theme.inkFaint
-                                font.family: Theme.family
-                                font.pixelSize: 13
-                                font.weight: index === bridge.phaseIndex ? Font.DemiBold : Font.Normal
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData
+                                    color: index === bridge.phaseIndex ? Theme.accent : (index < bridge.phaseIndex ? Theme.inkSoft : Theme.inkFaint)
+                                    font.family: Theme.family
+                                    font.pixelSize: 13
+                                    font.weight: index === bridge.phaseIndex ? Font.DemiBold : Font.Normal
+                                }
+                                Text {
+                                    text: "0" + (index + 1)
+                                    color: Theme.inkFaint
+                                    font.family: Theme.mono
+                                    font.pixelSize: 11
+                                }
+                            }
+                            HatchBar {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 7
+                                value: index < bridge.phaseIndex ? 1 : (index === bridge.phaseIndex ? bridge.phaseProgress : 0)
+                                color: index < bridge.phaseIndex ? Theme.accentDim : Theme.accent
                             }
                             Text {
                                 text: index < bridge.phaseIndex ? bridge.tr("완료", bridge.uiLanguage)
@@ -196,11 +237,11 @@ Item {
                 }
 
                 Text {
-                    text: bridge.tr("최근 로그", bridge.uiLanguage)
+                    text: "// " + bridge.tr("최근 로그", bridge.uiLanguage)
                     color: Theme.inkFaint
-                    font.family: Theme.family
+                    font.family: Theme.mono
                     font.pixelSize: 11
-                    font.letterSpacing: 0.7
+                    font.letterSpacing: 1.2
                     Layout.topMargin: 22
                 }
                 ListView {
@@ -222,7 +263,7 @@ Item {
                             Text {
                                 text: modelData.time
                                 color: Theme.inkFaint
-                                font.family: Theme.family
+                                font.family: Theme.mono
                                 font.pixelSize: 11
                                 Layout.preferredWidth: 64
                             }
@@ -273,20 +314,21 @@ Item {
                         delegate: ColumnLayout {
                             required property var modelData
                             Layout.fillWidth: true
+                            Layout.preferredWidth: 1
                             spacing: 4
                             Text { text: modelData.label; color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 11 }
-                            Text { text: modelData.value; color: Theme.ink; font.family: Theme.family; font.pixelSize: 12; font.weight: Font.DemiBold }
+                            Text { text: modelData.value; color: Theme.ink; font.family: Theme.mono; font.pixelSize: 12; font.weight: Font.DemiBold }
                         }
                     }
                 }
                 Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; Layout.topMargin: 12; color: Theme.line }
 
                 Text {
-                    text: bridge.tr("실행 정보", bridge.uiLanguage)
-                    color: Theme.ink
-                    font.family: Theme.family
-                    font.pixelSize: 12
-                    font.weight: Font.DemiBold
+                    text: "// " + bridge.tr("실행 정보", bridge.uiLanguage)
+                    color: Theme.inkFaint
+                    font.family: Theme.mono
+                    font.pixelSize: 11
+                    font.letterSpacing: 1.2
                     Layout.topMargin: 20
                 }
                 GridLayout {

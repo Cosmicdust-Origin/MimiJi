@@ -14,9 +14,9 @@ Item {
     Rectangle {
         id: segment
         width: Math.min(38, root.width * 0.25)
-        height: 1
+        height: 2
         y: 0
-        color: Theme.ink
+        color: Theme.accent
         visible: root.running
     }
     SequentialAnimation {

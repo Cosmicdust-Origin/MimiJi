@@ -130,7 +130,9 @@ Item {
                     Layout.topMargin: 18
                     color: "transparent"
                     border.width: 1
-                    border.color: dropArea.containsDrag ? Theme.ink : Theme.lineDark
+                    border.color: dropArea.containsDrag ? Theme.accent : Theme.lineDark
+
+                    BracketFrame { size: 14 }
 
                     Column {
                         anchors.centerIn: parent

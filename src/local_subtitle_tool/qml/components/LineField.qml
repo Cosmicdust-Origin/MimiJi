@@ -21,7 +21,7 @@ TextField {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             height: field.activeFocus ? 2 : 1
-            color: field.activeFocus ? Theme.ink : Theme.line
+            color: field.activeFocus ? Theme.accent : Theme.line
         }
     }
 }

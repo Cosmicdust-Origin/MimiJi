@@ -9,6 +9,24 @@ Item {
     id: root
     objectName: "generalPage"
 
+    component SettingLabel: ColumnLayout {
+        property string title: ""
+        property string detail: ""
+        spacing: 3
+        Text { text: parent.title; color: Theme.ink; font.family: Theme.family; font.pixelSize: 13; font.weight: Font.DemiBold }
+        Text { text: parent.detail; color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 11; wrapMode: Text.Wrap; Layout.fillWidth: true }
+    }
+
+    component SectionTitle: Text {
+        color: Theme.ink
+        font.family: Theme.family
+        font.pixelSize: 15
+        font.weight: Font.DemiBold
+        Layout.topMargin: 22
+    }
+
+    readonly property var copyModes: ["off", "plain", "tagged"]
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
@@ -17,7 +35,7 @@ Item {
             Layout.fillWidth: true
             eyebrow: "General"
             title: bridge.tr("일반 설정", bridge.uiLanguage)
-            description: bridge.tr("화면 모양처럼 작업 결과에 영향을 주지 않는 설정입니다. 바꾸면 바로 적용되고 저장됩니다.", bridge.uiLanguage)
+            description: bridge.tr("화면 모양, 알림, 저장 위치처럼 번역 품질과 무관한 설정입니다. 바꾸면 바로 적용되고 저장됩니다.", bridge.uiLanguage)
         }
 
         RowLayout {
@@ -150,6 +168,124 @@ Item {
                         }
                     }
                     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.lineDark }
+
+                    SectionTitle { text: bridge.tr("작업이 끝난 뒤", bridge.uiLanguage) }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumHeight: 58
+                        SettingLabel {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 320
+                            title: bridge.tr("영상 옆에 자막 복사", bridge.uiLanguage)
+                            detail: bridge.tr("검증을 통과한 최종 자막을 영상이 있는 폴더에 같은 이름으로 복사해, 재생기가 자막을 바로 찾게 합니다. 직접 만든 같은 이름의 파일은 덮어쓰지 않습니다.", bridge.uiLanguage)
+                        }
+                        ChoiceBox {
+                            objectName: "copySubtitleChoice"
+                            Layout.preferredWidth: 250
+                            model: [bridge.tr("복사 안 함 (기본)", bridge.uiLanguage), bridge.tr("영상이름.srt", bridge.uiLanguage), bridge.tr("영상이름.언어코드.srt", bridge.uiLanguage)]
+                            currentIndex: Math.max(0, root.copyModes.indexOf(bridge.copySubtitleMode))
+                            onActivated: bridge.copySubtitleMode = root.copyModes[currentIndex]
+                        }
+                    }
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.line }
+
+                    SectionTitle { text: bridge.tr("저장 위치", bridge.uiLanguage) }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumHeight: 58
+                        SettingLabel {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 280
+                            title: bridge.tr("기본 출력 폴더", bridge.uiLanguage)
+                            detail: bridge.tr("새 작업의 결과는 이 폴더 아래 작품 제목 폴더에 만듭니다. 비워 두면 영상 옆에 만듭니다. 새 작업 화면에서 직접 고른 폴더가 우선합니다.", bridge.uiLanguage)
+                        }
+                        Text {
+                            objectName: "defaultOutputLabel"
+                            Layout.preferredWidth: 200
+                            text: bridge.defaultOutputDir ? bridge.defaultOutputDir : bridge.tr("영상 옆 (기본)", bridge.uiLanguage)
+                            color: bridge.defaultOutputDir ? Theme.ink : Theme.inkSoft
+                            font.family: Theme.mono
+                            font.pixelSize: 12
+                            elide: Text.ElideMiddle
+                        }
+                        AppButton { text: bridge.tr("폴더 선택", bridge.uiLanguage); kind: "quiet"; onClicked: bridge.chooseDefaultOutputDir() }
+                        AppButton { text: bridge.tr("해제", bridge.uiLanguage); kind: "quiet"; visible: bridge.defaultOutputDir.length > 0; onClicked: bridge.clearDefaultOutputDir() }
+                    }
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.line }
+
+                    SectionTitle { text: bridge.tr("알림", bridge.uiLanguage) }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumHeight: 58
+                        SettingLabel {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 320
+                            title: bridge.tr("완료 알림음", bridge.uiLanguage)
+                            detail: bridge.tr("작업이 끝나면 소리를 냅니다. 작업 큐는 모든 작업이 끝났을 때 한 번만 냅니다.", bridge.uiLanguage)
+                        }
+                        ChoiceBox {
+                            objectName: "soundDoneChoice"
+                            Layout.preferredWidth: 210
+                            model: [bridge.tr("켬 (기본)", bridge.uiLanguage), bridge.tr("끔", bridge.uiLanguage)]
+                            currentIndex: bridge.soundDone ? 0 : 1
+                            onActivated: bridge.soundDone = currentIndex === 0
+                        }
+                    }
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.line }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumHeight: 58
+                        SettingLabel {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 320
+                            title: bridge.tr("확인이 필요할 때 알림음", bridge.uiLanguage)
+                            detail: bridge.tr("번역 검토나 중단처럼 사람이 확인해야 작업이 이어질 때 다른 소리를 냅니다. 자리를 비우고 큐를 돌릴 때 유용합니다.", bridge.uiLanguage)
+                        }
+                        ChoiceBox {
+                            objectName: "soundAttentionChoice"
+                            Layout.preferredWidth: 210
+                            model: [bridge.tr("끔 (기본)", bridge.uiLanguage), bridge.tr("켬", bridge.uiLanguage)]
+                            currentIndex: bridge.soundAttention ? 1 : 0
+                            onActivated: bridge.soundAttention = currentIndex === 1
+                        }
+                    }
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.line }
+
+                    SectionTitle { text: bridge.tr("작업 기록", bridge.uiLanguage) }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumHeight: 58
+                        SettingLabel {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 320
+                            title: bridge.tr("끝난 작업 자동 정리", bridge.uiLanguage)
+                            detail: bridge.tr("앱을 열 때, 끝난 지 오래된 작업을 작업 기록과 큐 목록에서 지웁니다. 자막과 작업 폴더의 파일은 지우지 않습니다.", bridge.uiLanguage)
+                        }
+                        ChoiceBox {
+                            objectName: "autoClearChoice"
+                            Layout.preferredWidth: 210
+                            model: [bridge.tr("정리 안 함 (기본)", bridge.uiLanguage), bridge.tr("7일 후", bridge.uiLanguage), bridge.tr("30일 후", bridge.uiLanguage), bridge.tr("90일 후", bridge.uiLanguage)]
+                            currentIndex: Math.max(0, bridge.autoClearOptions.indexOf(bridge.autoClearDays))
+                            onActivated: bridge.autoClearDays = bridge.autoClearOptions[currentIndex]
+                        }
+                    }
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.line }
+
+                    SectionTitle { text: bridge.tr("데이터와 로그", bridge.uiLanguage) }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumHeight: 66
+                        SettingLabel {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 280
+                            title: bridge.tr("문제가 생겼을 때", bridge.uiLanguage)
+                            detail: bridge.tr("진단 정보는 로그와 환경 진단 결과를 압축 파일 하나로 묶습니다. Windows 사용자 폴더는 %USERPROFILE%로 바꾸지만, 영상 파일 이름은 남을 수 있습니다.", bridge.uiLanguage)
+                        }
+                        AppButton { text: bridge.tr("데이터 폴더", bridge.uiLanguage); kind: "quiet"; onClicked: bridge.openDataFolder() }
+                        AppButton { text: bridge.tr("로그 폴더", bridge.uiLanguage); kind: "quiet"; onClicked: bridge.openLogFolder() }
+                        AppButton { objectName: "exportDiagnosticsButton"; text: bridge.tr("진단 정보 내보내기", bridge.uiLanguage); onClicked: bridge.exportDiagnostics() }
+                    }
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.lineDark }
                     Item { Layout.fillHeight: true; Layout.minimumHeight: 30 }
                 }
             }
@@ -161,7 +297,7 @@ Item {
                 Layout.fillHeight: true
                 Layout.leftMargin: 28
                 Layout.topMargin: 22
-                text: bridge.tr("일반 설정은 작업 중에도 바꿀 수 있고, 작업 결과나 체크포인트에는 영향을 주지 않습니다.\n\n밝은 테마는 글자 대비를 따로 확인해 두었습니다. 어두운 테마는 배경 격자가 오른쪽 위에만 옅게 보입니다.", bridge.uiLanguage)
+                text: bridge.tr("일반 설정은 작업 중에도 바꿀 수 있고, 작업 결과나 체크포인트에는 영향을 주지 않습니다.\n\n영상 옆 복사와 기본 출력 폴더는 새로 끝나거나 새로 만드는 작업부터 적용됩니다.", bridge.uiLanguage)
                 color: Theme.inkSoft
                 font.family: Theme.family
                 font.pixelSize: 12
@@ -172,7 +308,7 @@ Item {
 
         FooterBar {
             Layout.fillWidth: true
-            title: bridge.tr("화면 설정은 바꾸는 즉시 저장됩니다.", bridge.uiLanguage)
+            title: bridge.tr("일반 설정은 바꾸는 즉시 저장됩니다.", bridge.uiLanguage)
             detail: bridge.tr("이 컴퓨터의 사용자 프로필에 저장되며 다음 실행에도 유지됩니다.", bridge.uiLanguage)
         }
     }

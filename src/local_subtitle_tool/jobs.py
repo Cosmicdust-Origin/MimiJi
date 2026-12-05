@@ -363,6 +363,28 @@ class JobRegistry:
             jobs = [item for item in jobs if item.incomplete]
         return _sort_records(jobs, sort_by)
 
+    def remove_completed_before(self, cutoff: datetime) -> int:
+        """Forget finished jobs last touched before ``cutoff``; files on disk stay."""
+
+        records = self._load()
+        stale: list[str] = []
+        for job_id, record in records.items():
+            if record.incomplete:
+                continue
+            try:
+                touched = datetime.fromisoformat(record.updated_at)
+            except ValueError:
+                continue
+            if touched.tzinfo is None:
+                touched = touched.replace(tzinfo=UTC)
+            if touched < cutoff:
+                stale.append(job_id)
+        for job_id in stale:
+            del records[job_id]
+        if stale:
+            self._save(records)
+        return len(stale)
+
     def remove(self, job_id: str) -> JobRecord:
         records = self._load()
         try:

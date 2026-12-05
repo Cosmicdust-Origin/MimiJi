@@ -6,7 +6,7 @@ import shutil
 import threading
 import time
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -24,14 +24,16 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog
 
 from .accounts import account_line, summarize_account
-from .app_logging import get_logger
+from .app_logging import get_logger, log_directory
 from .appinfo import APP_ID, APP_NAME, APP_VERSION, LEGACY_APP_IDS
 from .core import JobConfig, JobManifest, JobPaths, infer_title, load_json, safe_file_stem
 from .diagnostics import (
     DiagnosticReport,
+    app_data_dir,
     load_diagnostic_report,
     run_full_diagnostic,
 )
+from .diagnostics_bundle import build_bundle
 from .diarization import (
     download_diarization_model,
     inspect_diarization_status,
@@ -62,6 +64,14 @@ from .queue import (
     JobQueue,
     QueueItemStatus,
     QueueStoreError,
+)
+from .subtitle_copy import (
+    COPY_MODES,
+    MODE_OFF,
+    STATUS_COPIED,
+    STATUS_ERROR,
+    STATUS_FOREIGN,
+    copy_beside_video,
 )
 from .subtitles import ValidationResult, build_and_validate
 from .transcriber import TranscriptionCancelled, transcribe
@@ -126,6 +136,8 @@ THEMES: dict[str, bool] = {
     "white": False,
     "sage": False,
 }
+# Days after which finished work is dropped from the lists (0 = never).
+AUTO_CLEAR_DAYS = (0, 7, 30, 90)
 DEFAULT_DARK_THEME = "hud-blue"
 DEFAULT_LIGHT_THEME = "ivory"
 REVIEW_AUTO_ACCEPT_SECONDS = 60
@@ -184,6 +196,19 @@ def _play_completion_sound() -> None:
         winsound.MessageBeep(winsound.MB_OK)
     except (ImportError, OSError, RuntimeError):
         _logger.warning("작업 완료 알림음을 재생하지 못했습니다.", exc_info=True)
+
+
+def _play_attention_sound() -> None:
+    """A different, more insistent sound for work that is waiting for a person."""
+
+    if os.name != "nt":
+        return
+    try:
+        import winsound
+
+        winsound.MessageBeep(winsound.MB_ICONEXCLAMATION)
+    except (ImportError, OSError, RuntimeError):
+        _logger.warning("작업 확인 요청 알림음을 재생하지 못했습니다.", exc_info=True)
 
 
 def _bounded_ui_message(error: object, limit: int = 300) -> str:
@@ -245,6 +270,7 @@ class AppBridge(QObject):
     queueChanged = Signal()
     accountsChanged = Signal()
     themeChanged = Signal()
+    generalChanged = Signal()
     languageChanged = Signal()
     notification = Signal(str)
 
@@ -344,6 +370,7 @@ class AppBridge(QObject):
         )
         self._diarization_busy = False
         self._load_theme()
+        self._load_general_settings()
         self._ui_language = str(self._settings.value("ui/language", "ko"))
         if self._ui_language not in UI_LANGUAGES:
             self._ui_language = "ko"
@@ -447,8 +474,9 @@ class AppBridge(QObject):
     def _refresh_auto_output_dir(self) -> None:
         video = Path(self._video_path) if self._video_path else None
         if self._output_dir_auto and video is not None and video.is_file():
-            folder = safe_file_stem(self._code) if self._code else video.stem
-            self._output_dir = str((video.parent / folder).resolve())
+            self._output_dir = str(
+                self._default_output_folder(video, self._code or video.stem).resolve()
+            )
 
     @Property(str, notify=formChanged)
     def outputDir(self) -> str:
@@ -765,6 +793,183 @@ class AppBridge(QObject):
 
     def _phase_from_worker(self, text: str) -> None:
         self._updateRequested.emit({"request_phase_event": text})
+
+    def _load_general_settings(self) -> None:
+        mode = str(self._settings.value("general/copy_subtitle", MODE_OFF))
+        self._copy_subtitle_mode = mode if mode in COPY_MODES else MODE_OFF
+        folder = str(self._settings.value("general/default_output_dir", "")).strip()
+        self._default_output_dir = folder
+        self._sound_done = bool(self._settings.value("general/sound_done", True, type=bool))
+        self._sound_attention = bool(
+            self._settings.value("general/sound_attention", False, type=bool)
+        )
+        days = int(self._settings.value("general/auto_clear_days", 0) or 0)
+        self._auto_clear_days = days if days in AUTO_CLEAR_DAYS else 0
+
+    def _save_general(self, key: str, value: object) -> None:
+        # Display and convenience preferences: saved at once, independent of "설정 저장".
+        self._settings.setValue(f"general/{key}", value)
+        self._settings.sync()
+        self.generalChanged.emit()
+
+    @Property(str, notify=generalChanged)
+    def copySubtitleMode(self) -> str:
+        return self._copy_subtitle_mode
+
+    @copySubtitleMode.setter
+    def copySubtitleMode(self, value: str) -> None:
+        if value not in COPY_MODES or value == self._copy_subtitle_mode:
+            return
+        self._copy_subtitle_mode = value
+        self._save_general("copy_subtitle", value)
+
+    @Property(str, notify=generalChanged)
+    def defaultOutputDir(self) -> str:
+        return self._default_output_dir
+
+    @defaultOutputDir.setter
+    def defaultOutputDir(self, value: str) -> None:
+        normalized = value.strip()
+        if normalized:
+            if normalized.startswith("file:"):
+                normalized = QUrl(normalized).toLocalFile()
+            path = Path(normalized).expanduser()
+            if path.exists() and not path.is_dir():
+                self._notify("기본 출력 폴더로 쓸 수 없는 경로입니다. 폴더를 고르십시오.")
+                return
+            normalized = str(path.resolve())
+        if normalized == self._default_output_dir:
+            return
+        self._default_output_dir = normalized
+        self._save_general("default_output_dir", normalized)
+        # A form that still follows the automatic folder moves with it.
+        self._refresh_auto_output_dir()
+        self.formChanged.emit()
+
+    @Slot()
+    def chooseDefaultOutputDir(self) -> None:
+        selected = QFileDialog.getExistingDirectory(
+            None,
+            self._t("기본 출력 폴더 선택"),
+            self._default_output_dir or str(Path.home()),
+        )
+        if selected:
+            self.defaultOutputDir = selected
+
+    @Slot()
+    def clearDefaultOutputDir(self) -> None:
+        self.defaultOutputDir = ""
+
+    @Property(bool, notify=generalChanged)
+    def soundDone(self) -> bool:
+        return self._sound_done
+
+    @soundDone.setter
+    def soundDone(self, value: bool) -> None:
+        if bool(value) == self._sound_done:
+            return
+        self._sound_done = bool(value)
+        self._save_general("sound_done", self._sound_done)
+
+    @Property(bool, notify=generalChanged)
+    def soundAttention(self) -> bool:
+        return self._sound_attention
+
+    @soundAttention.setter
+    def soundAttention(self, value: bool) -> None:
+        if bool(value) == self._sound_attention:
+            return
+        self._sound_attention = bool(value)
+        self._save_general("sound_attention", self._sound_attention)
+
+    @Property(int, notify=generalChanged)
+    def autoClearDays(self) -> int:
+        return self._auto_clear_days
+
+    @autoClearDays.setter
+    def autoClearDays(self, value: int) -> None:
+        days = int(value)
+        if days not in AUTO_CLEAR_DAYS or days == self._auto_clear_days:
+            return
+        self._auto_clear_days = days
+        self._save_general("auto_clear_days", days)
+
+    @Property(list, constant=True)
+    def autoClearOptions(self) -> list[int]:
+        return list(AUTO_CLEAR_DAYS)
+
+    def _play_done_sound(self) -> None:
+        if self._sound_done:
+            _play_completion_sound()
+
+    def _play_attention(self) -> None:
+        if self._sound_attention:
+            _play_attention_sound()
+
+    def _default_output_folder(self, video: Path, title: str) -> Path:
+        """The folder of one job: under the default output folder, or beside its video."""
+
+        base = Path(self._default_output_dir) if self._default_output_dir else video.parent
+        return base / safe_file_stem(title)
+
+    def _copy_subtitle_beside_video(self, config: JobConfig) -> None:
+        if self._copy_subtitle_mode == MODE_OFF:
+            return
+        outcome = copy_beside_video(config, self._copy_subtitle_mode)
+        name = outcome.path.name if outcome.path is not None else ""
+        if outcome.status == STATUS_COPIED:
+            self._notify(f"영상 옆에 자막을 복사했습니다: {name}")
+        elif outcome.status == STATUS_FOREIGN:
+            self._notify(f"영상 옆에 같은 이름의 파일이 이미 있어 덮어쓰지 않았습니다: {name}")
+        elif outcome.status == STATUS_ERROR:
+            self._notify(f"영상 옆에 자막을 복사하지 못했습니다: {outcome.detail}")
+
+    def _auto_clear_history(self) -> None:
+        """Drop finished work older than the chosen number of days from the lists."""
+
+        if self._auto_clear_days <= 0:
+            return
+        cutoff = datetime.now(UTC) - timedelta(days=self._auto_clear_days)
+        try:
+            queue_removed = self._queue.clear_completed_before(cutoff)
+            jobs_removed = self._registry.remove_completed_before(cutoff)
+        except (OSError, ValueError, QueueStoreError) as exc:
+            _logger.warning("오래된 작업 기록을 정리하지 못했습니다: %s", exc)
+            return
+        if queue_removed or jobs_removed:
+            _logger.info(
+                "오래된 작업 기록 정리: 큐 %d개, 작업 목록 %d개", queue_removed, jobs_removed
+            )
+            self.queueChanged.emit()
+            self.refreshJobs()
+
+    @Slot()
+    def openDataFolder(self) -> None:
+        self.openPath(str(app_data_dir()))
+
+    @Slot()
+    def openLogFolder(self) -> None:
+        self.openPath(str(log_directory()))
+
+    @Slot()
+    def exportDiagnostics(self) -> None:
+        stamp = datetime.now().strftime("%Y%m%d-%H%M")
+        selected, _ = QFileDialog.getSaveFileName(
+            None,
+            self._t("진단 정보 내보내기"),
+            str(Path.home() / f"MimiJi-diagnostics-{stamp}.zip"),
+            self._t("압축 파일 (*.zip)"),
+        )
+        if not selected:
+            return
+        try:
+            names = build_bundle(
+                Path(selected), data_dir=app_data_dir(), log_dir=log_directory()
+            )
+        except OSError as exc:
+            self._notify(f"진단 정보를 내보내지 못했습니다: {exc}")
+            return
+        self._notify(f"진단 정보 파일 {len(names)}개를 내보냈습니다: {Path(selected).name}")
 
     def _load_theme(self) -> None:
         """Read the saved theme; a profile from before color themes only knows dark/light."""
@@ -1411,6 +1616,7 @@ class AppBridge(QObject):
 
     @Slot()
     def initialize(self) -> None:
+        self._auto_clear_history()
         self.refreshJobs()
         self.refreshDiarizationStatus()
         if self._queue_load_error:
@@ -1486,7 +1692,7 @@ class AppBridge(QObject):
         # Parts of one work can infer the same title; the full file name keeps them apart.
         titles = [infer_title(video), " ".join(video.stem.split())[:60].rstrip()]
         for title in dict.fromkeys(titles):
-            folder = Path(chosen_dir) if chosen_dir else video.parent / safe_file_stem(title)
+            folder = Path(chosen_dir) if chosen_dir else self._default_output_folder(video, title)
             config = self.buildConfig(video_path=video, code=title, output_dir=folder)
             if not self._queue.output_taken(config):
                 break
@@ -1705,7 +1911,7 @@ class AppBridge(QObject):
         if item is None:
             if self._queue.finish_if_empty():
                 self._notify("작업 큐의 모든 작업을 완료했습니다.")
-                _play_completion_sound()
+                self._play_done_sound()
                 self._screen = "queue"
                 self.queueChanged.emit()
                 self.stateChanged.emit()
@@ -2918,6 +3124,7 @@ class AppBridge(QObject):
                 self._task_detail = "결과 파일을 저장하고 자동 검사를 마쳤습니다."
                 self._overall_progress = 1.0
                 if validation.ok:
+                    self._copy_subtitle_beside_video(config)
                     if queued_job and queued_item is not None:
                         self._queue.mark_completed(queued_item.item_id)
                         self._last_completed_queue_code = config.code
@@ -2940,14 +3147,14 @@ class AppBridge(QObject):
                                 self._queue_run_item_ids = []
                                 self._notify("작업 큐의 모든 작업을 완료했습니다.")
                                 self.resultsChanged.emit()
-                            _play_completion_sound()
+                            self._play_done_sound()
                         self.queueChanged.emit()
                     else:
                         self._completed_queue_results = []
                         self._last_completed_queue_code = ""
                         self._last_completed_queue_output = ""
                         self.resultsChanged.emit()
-                        _play_completion_sound()
+                        self._play_done_sound()
                 elif queued_job and queued_item is not None:
                     message = "SRT 자동 검증을 통과하지 못해 작업 큐를 멈췄습니다."
                     self._last_error = message
@@ -2957,6 +3164,7 @@ class AppBridge(QObject):
                     self._queue.mark_blocked(queued_item.item_id, message)
                     self.queueChanged.emit()
                     self._notify(message)
+                    self._play_attention()
         else:
             message = _bounded_ui_message(error)
             self._last_error = message
@@ -2967,6 +3175,7 @@ class AppBridge(QObject):
             elif isinstance(error, (TranslationPartialError, TranslationReviewRequired)):
                 self._task_title = "번역 검토가 필요합니다"
                 self._task_detail = message
+                self._play_attention()
                 if queued_job and queued_item is not None:
                     self._queue.mark_review(queued_item.item_id, message)
                     self.queueChanged.emit()

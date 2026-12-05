@@ -51,6 +51,45 @@ ApplicationWindow {
         return 0
     }
 
+    // Faint circuit grid behind the pages on the dark theme. Fades out toward the lower left.
+    Canvas {
+        id: gridBackdrop
+        anchors.fill: parent
+        visible: Theme.dark
+        opacity: 0.28
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        onVisibleChanged: requestPaint()
+        onPaint: {
+            const ctx = getContext("2d")
+            ctx.reset()
+            ctx.strokeStyle = Theme.line
+            ctx.lineWidth = 1
+            ctx.beginPath()
+            for (let x = 0.5; x < width; x += 40) {
+                ctx.moveTo(x, 0)
+                ctx.lineTo(x, height)
+            }
+            for (let y = 0.5; y < height; y += 40) {
+                ctx.moveTo(0, y)
+                ctx.lineTo(width, y)
+            }
+            ctx.stroke()
+            // Fade the grid out from the upper right so it is barely there elsewhere.
+            const radius = height * 0.69
+            ctx.save()
+            ctx.globalCompositeOperation = "destination-in"
+            ctx.translate(width * 0.7, height * 0.3)
+            ctx.scale(width / height, 1)
+            const fade = ctx.createRadialGradient(0, 0, 0, 0, 0, radius)
+            fade.addColorStop(0, "rgba(0, 0, 0, 1)")
+            fade.addColorStop(1, "rgba(0, 0, 0, 0)")
+            ctx.fillStyle = fade
+            ctx.fillRect(-width, -height, width * 3, height * 3)
+            ctx.restore()
+        }
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
@@ -65,9 +104,14 @@ ApplicationWindow {
                 anchors.leftMargin: 17
                 anchors.rightMargin: 17
                 spacing: 18
-                Text { text: bridge.appName; color: Theme.ink; font.family: Theme.family; font.pixelSize: 14; font.weight: Font.DemiBold; Layout.preferredWidth: 178 }
+                RowLayout {
+                    Layout.preferredWidth: 178
+                    spacing: 8
+                    Text { text: "⬢"; color: Theme.accent; font.pixelSize: 18 }
+                    Text { text: bridge.appName.toUpperCase(); color: Theme.accent; font.family: Theme.mono; font.pixelSize: 14; font.weight: Font.Bold; font.letterSpacing: 1.6 }
+                }
                 Text { Layout.fillWidth: true; text: bridge.contextLabel; color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 13; elide: Text.ElideRight }
-                Text { text: bridge.systemSummary; color: Theme.inkSoft; font.family: Theme.family; font.pixelSize: 12 }
+                Text { text: bridge.systemSummary; color: Theme.inkSoft; font.family: Theme.mono; font.pixelSize: 12 }
                 Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 16; color: Theme.line }
                 // Screen language toggle: 한국어 | 日本語
                 Rectangle {
@@ -98,7 +142,7 @@ ApplicationWindow {
                                     id: chipLabel
                                     anchors.centerIn: parent
                                     text: languageChip.modelData[1]
-                                    color: languageChip.active ? Theme.ink : Theme.inkSoft
+                                    color: languageChip.active ? Theme.accent : Theme.inkSoft
                                     font.family: Theme.family
                                     font.pixelSize: 12
                                     font.weight: languageChip.active ? Font.DemiBold : Font.Normal
@@ -163,19 +207,19 @@ ApplicationWindow {
                     anchors.bottomMargin: 16
                     spacing: 2
 
-                    Text { text: bridge.tr("작업", bridge.uiLanguage); color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 11; font.letterSpacing: 0.8; Layout.leftMargin: 8; Layout.bottomMargin: 7 }
+                    Text { text: "// " + bridge.tr("작업", bridge.uiLanguage); color: Theme.inkFaint; font.family: Theme.mono; font.pixelSize: 11; font.letterSpacing: 1.2; Layout.leftMargin: 8; Layout.bottomMargin: 7 }
                     NavButton { Layout.fillWidth: true; text: bridge.tr("새 작업", bridge.uiLanguage); selected: bridge.screen === "home"; enabled: !bridge.busy; onClicked: bridge.showScreen("home") }
                     NavButton { Layout.fillWidth: true; text: bridge.tr("실행 중", bridge.uiLanguage); selected: bridge.screen === "running"; enabled: bridge.busy || bridge.screen === "running"; onClicked: bridge.showScreen("running") }
                     NavButton { Layout.fillWidth: true; text: bridge.tr("작업 큐", bridge.uiLanguage) + "  " + bridge.queuePendingCount; selected: bridge.screen === "queue"; enabled: true; onClicked: bridge.showScreen("queue") }
                     NavButton { Layout.fillWidth: true; text: bridge.tr("번역 검토", bridge.uiLanguage); visible: bridge.reviewItems.length > 0; selected: bridge.screen === "review"; enabled: !bridge.busy; onClicked: bridge.showScreen("review") }
                     NavButton { Layout.fillWidth: true; text: bridge.tr("작업 기록", bridge.uiLanguage); selected: bridge.screen === "jobs"; enabled: !bridge.busy; onClicked: bridge.showScreen("jobs") }
-                    Text { text: bridge.tr("시스템", bridge.uiLanguage); color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 11; font.letterSpacing: 0.8; Layout.leftMargin: 8; Layout.topMargin: 16; Layout.bottomMargin: 7 }
+                    Text { text: "// " + bridge.tr("시스템", bridge.uiLanguage); color: Theme.inkFaint; font.family: Theme.mono; font.pixelSize: 11; font.letterSpacing: 1.2; Layout.leftMargin: 8; Layout.topMargin: 16; Layout.bottomMargin: 7 }
                     NavButton { Layout.fillWidth: true; text: bridge.tr("환경 진단", bridge.uiLanguage); selected: bridge.screen === "diagnostic"; enabled: !bridge.busy; onClicked: bridge.showScreen("diagnostic") }
                     NavButton { Layout.fillWidth: true; text: bridge.tr("고급 설정", bridge.uiLanguage); selected: bridge.screen === "settings"; enabled: !bridge.busy; onClicked: bridge.showScreen("settings") }
                     NavButton { Layout.fillWidth: true; text: bridge.tr("최근 결과", bridge.uiLanguage); selected: bridge.screen === "done"; enabled: !bridge.busy && bridge.resultFiles.length > 0; onClicked: bridge.showScreen("done") }
                     Item { Layout.fillHeight: true }
                     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.line }
-                    Text { text: bridge.appName + " " + bridge.appVersion + bridge.tr("\n로컬 처리 · 자동 저장", bridge.uiLanguage); color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 11; lineHeight: 1.2; Layout.leftMargin: 8; Layout.topMargin: 10 }
+                    Text { text: bridge.appName + " " + bridge.appVersion + bridge.tr("\n로컬 처리 · 자동 저장", bridge.uiLanguage); color: Theme.inkFaint; font.family: Theme.mono; font.pixelSize: 11; lineHeight: 1.2; Layout.leftMargin: 8; Layout.topMargin: 10 }
                 }
             }
 
@@ -212,7 +256,9 @@ ApplicationWindow {
         anchors.topMargin: 56
         anchors.rightMargin: 20
         color: Theme.notice
-        radius: 5
+        border.width: Theme.dark ? 1 : 0
+        border.color: Theme.noticeLine
+        radius: Theme.dark ? 2 : 5
         opacity: 0
         visible: opacity > 0
         z: 100

@@ -35,7 +35,7 @@ ComboBox {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             height: box.activeFocus ? 2 : 1
-            color: box.activeFocus ? Theme.ink : Theme.line
+            color: box.activeFocus ? Theme.accent : Theme.line
         }
     }
 
@@ -64,7 +64,7 @@ ComboBox {
             Rectangle {
                 width: 2
                 height: parent.height
-                color: box.currentIndex === row.index ? Theme.ink : "transparent"
+                color: box.currentIndex === row.index ? Theme.accent : "transparent"
             }
         }
     }

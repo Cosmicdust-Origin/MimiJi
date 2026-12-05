@@ -155,7 +155,7 @@ Item {
                                     Layout.fillWidth: true
                                     text: modelData.code
                                     color: Theme.ink
-                                    font.family: Theme.family
+                                    font.family: Theme.mono
                                     font.pixelSize: 15
                                     font.weight: Font.DemiBold
                                     elide: Text.ElideRight
@@ -253,7 +253,7 @@ Item {
                             height: 2
                             visible: root.dragItemId.length > 0
                                      && root.dragTargetIndex === index
-                            color: Theme.ink
+                            color: Theme.accent
                         }
                         Rectangle {
                             anchors.left: parent.left
@@ -273,7 +273,7 @@ Item {
                                 Layout.preferredHeight: 34
                                 color: dragHover.hovered ? Theme.hover : Theme.paperDeep
                                 border.width: activeFocus ? 2 : 1
-                                border.color: activeFocus ? Theme.ink : Theme.line
+                                border.color: activeFocus ? Theme.accent : Theme.line
                                 radius: 5
                                 activeFocusOnTab: true
                                 Accessible.role: Accessible.Button
@@ -343,7 +343,7 @@ Item {
                                     Layout.fillWidth: true
                                     text: modelData.code
                                     color: Theme.ink
-                                    font.family: Theme.family
+                                    font.family: Theme.mono
                                     font.pixelSize: 15
                                     font.weight: Font.DemiBold
                                     elide: Text.ElideRight

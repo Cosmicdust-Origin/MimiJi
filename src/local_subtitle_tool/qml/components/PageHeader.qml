@@ -20,10 +20,10 @@ Item {
             spacing: 5
             Text {
                 text: root.eyebrow.toUpperCase()
-                color: Theme.inkFaint
-                font.family: Theme.family
-                font.pixelSize: 11
-                font.letterSpacing: 1.0
+                color: Theme.accent
+                font.family: Theme.mono
+                font.pixelSize: 12
+                font.letterSpacing: 2.0
             }
             Text {
                 text: root.title
@@ -56,5 +56,13 @@ Item {
         anchors.bottom: parent.bottom
         height: 1
         color: Theme.lineDark
+    }
+    // A short accent segment on the rule under the title.
+    Rectangle {
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        width: 56
+        height: 2
+        color: Theme.accent
     }
 }

@@ -6,6 +6,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -71,7 +72,7 @@ class DropToQueueTests(unittest.TestCase):
         )
         # The form keeps its settings and does not take over a dropped file.
         self.assertEqual((self.bridge.videoPath, self.bridge.termHints), ("", "도서관"))
-        self.assertIn("영상 3개를 놓은 순서대로", self.messages[-1])
+        self.assertIn("영상 3개를 순서대로", self.messages[-1])
         # Dropping again appends.
         self.bridge.enqueueDroppedVideos(self.videos("date.avi"))
         self.assertEqual(self.queued()[-1].video_path.name, "date.avi")
@@ -100,6 +101,35 @@ class DropToQueueTests(unittest.TestCase):
         self.assertEqual(first.code, "ABC-123")
         self.assertEqual(second.code, "ABC-123-cd2")
         self.assertNotEqual(first.output_dir, second.output_dir)
+
+    def test_full_history_does_not_block_form_or_multifile_selection(self) -> None:
+        queue = self.bridge._queue
+        old_names = [f"old{index}.mp4" for index in range(10)]
+        self.bridge.enqueueDroppedVideos(self.videos(*old_names))
+        for item in queue.items[:-1]:
+            queue.mark_completed(item.item_id)
+        self.assertTrue(self.bridge.queueCanAdd)
+
+        one = QUrl(self.videos("single.mp4")[0]).toLocalFile()
+        picker = "local_subtitle_tool.bridge.QFileDialog.getOpenFileNames"
+        with patch(picker, return_value=([one], "")):
+            self.bridge.chooseVideo()
+        self.assertEqual(Path(self.bridge.videoPath), Path(one))
+        self.bridge.enqueueJob()
+        selected_names = ["third.mp4", "first.mp4", "second.mp4"]
+        many = [QUrl(url).toLocalFile() for url in self.videos(*selected_names)]
+        with patch(picker, return_value=(many, "")):
+            self.bridge.chooseVideo()
+        self.assertEqual(
+            [config.video_path.name for config in self.queued()],
+            [*old_names, "single.mp4", *selected_names],
+        )
+        self.assertEqual(self.bridge.queuePendingCount, 5)
+        self.assertIn("현재 5/10개입니다.", self.messages[-1])
+        dropped = ["last.mp4", "next.mp4", "final.mp4"]
+        self.bridge.enqueueDroppedVideos(self.videos(*dropped))
+        self.assertEqual([config.video_path.name for config in self.queued()][-3:], dropped)
+        self.assertIn("현재 8/10개입니다.", self.messages[-1])
 
     def test_a_chosen_output_folder_is_used_for_every_file(self) -> None:
         self.bridge.outputDir = str(self.root / "all")

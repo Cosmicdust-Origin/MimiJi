@@ -106,6 +106,36 @@ class SubtitleTests(unittest.TestCase):
             )
             self.assertEqual(validate_srt_pair(ja, ko).junk_fragments, 1)
 
+    def test_fragment_check_requires_actual_ellipsis_after_pronoun(self) -> None:
+        cases = (
+            ("이 신청서를 다시 내달라고.", 0),
+            ("저 사람을 도와주세요.", 0),
+            ("그 사람에게 말해달라고.", 0),
+            ("아니 그렇게 하지 말라고.", 0),
+            ("이\n사람을 도와주세요.", 0),
+            ("저...라고...", 1),
+            ("그 … 라고…", 1),
+            ("이⋯주세요", 1),
+            ("아니 … 주세요", 1),
+            ("…", 1),
+            ("…라고", 1),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.srt"
+            target = root / "target.srt"
+            source.write_text(
+                "1\n00:00:00,000 --> 00:00:01,000\n発話\n", encoding="utf-8"
+            )
+            for text, expected in cases:
+                with self.subTest(text=text):
+                    target.write_text(
+                        f"1\n00:00:00,000 --> 00:00:01,000\n{text}\n", encoding="utf-8"
+                    )
+                    result = validate_srt_pair(source, target)
+                    self.assertEqual(result.junk_fragments, expected)
+                    self.assertEqual(result.ok, expected == 0)
+
     def test_goodnight_check_does_not_match_grew_well(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

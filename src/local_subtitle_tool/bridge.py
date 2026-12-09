@@ -1476,7 +1476,7 @@ class AppBridge(QObject):
 
     @Property(bool, notify=queueChanged)
     def queueCanAdd(self) -> bool:
-        return not self._busy and len(self._queue.items) < MAX_QUEUE_ITEMS
+        return not self._busy and self._queue.pending_count < MAX_QUEUE_ITEMS
 
     @Property(bool, notify=queueChanged)
     def queueCanStart(self) -> bool:
@@ -1634,18 +1634,25 @@ class AppBridge(QObject):
 
     @Slot()
     def chooseVideo(self) -> None:
-        selected, _ = QFileDialog.getOpenFileName(
+        if self._busy or self._resume_settings_mode:
+            return
+        selected, _ = QFileDialog.getOpenFileNames(
             None,
             self._t("입력 영상 선택"),
             str(Path(self._video_path).parent if self._video_path else Path.home()),
             self._t("영상 파일 (*.mp4 *.mkv *.mov *.avi *.wmv);;모든 파일 (*.*)"),
         )
-        if selected:
-            self._set_video_path(selected)
+        if len(selected) == 1:
+            self._set_video_path(selected[0])
+        elif selected:
+            self._enqueue_videos(selected)
 
     @Slot(list)
     def enqueueDroppedVideos(self, values: list) -> None:
-        """Put dropped videos on the queue, in the order they arrive.
+        self._enqueue_videos(values)
+
+    def _enqueue_videos(self, values: list) -> None:
+        """Queue selected or dropped videos in the order received.
 
         Each one gets the translation settings on screen, a title from its file name and
         its own output folder (or the folder the user chose). The form is not changed.
@@ -1668,7 +1675,7 @@ class AppBridge(QObject):
                 skipped.append((path.name, str(exc)))
                 continue
             added += 1
-        total = len(self._queue.items)
+        total = self._queue.pending_count
         if skipped:
             lines = [
                 f"영상 {added}개를 큐에 추가하고 {len(skipped)}개는 넣지 못했습니다. "
@@ -1680,7 +1687,7 @@ class AppBridge(QObject):
             self._notify("\n".join(lines))
         else:
             self._notify(
-                f"영상 {added}개를 놓은 순서대로 큐에 추가했습니다. "
+                f"영상 {added}개를 순서대로 큐에 추가했습니다. "
                 f"현재 {total}/{MAX_QUEUE_ITEMS}개입니다."
             )
         if added:
@@ -1790,7 +1797,7 @@ class AppBridge(QObject):
             return
         self._notify(
             f"{config.code} 작업을 큐에 추가했습니다. "
-            f"현재 {len(self._queue.items)}/{MAX_QUEUE_ITEMS}개입니다."
+            f"현재 {self._queue.pending_count}/{MAX_QUEUE_ITEMS}개입니다."
         )
         self._clear_new_job_form()
         self.queueChanged.emit()

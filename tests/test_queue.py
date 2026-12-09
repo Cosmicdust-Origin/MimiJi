@@ -76,6 +76,32 @@ class JobQueueTests(unittest.TestCase):
             )
             self.assertIsNone(second_manifest.translation_sessions["active"])
 
+    def test_completed_jobs_free_slots_and_remain_saved(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "queue.json"
+            queue = JobQueue(path)
+            for index in range(MAX_QUEUE_ITEMS):
+                queue.add(self._config(root, f"OLD-{index:03d}"))
+            completed = queue.items[:-1]
+            for item in completed:
+                queue.mark_completed(item.item_id)
+
+            for index in range(MAX_QUEUE_ITEMS - 1):
+                queue.add(self._config(root, f"NEW-{index:03d}"))
+            restored = JobQueue(path)
+            self.assertEqual(restored.pending_count, MAX_QUEUE_ITEMS)
+            self.assertEqual(
+                [
+                    item.item_id
+                    for item in restored.items
+                    if item.status == QueueItemStatus.COMPLETED
+                ],
+                [item.item_id for item in completed],
+            )
+            with self.assertRaisesRegex(QueueStoreError, "최대 10개"):
+                restored.add(self._config(root, "TOO-MANY"))
+
     def test_order_and_state_are_persisted(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

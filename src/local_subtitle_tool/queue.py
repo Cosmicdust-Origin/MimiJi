@@ -124,8 +124,8 @@ class JobQueue:
         if not isinstance(raw_items, list):
             raise QueueStoreError("작업 큐의 items 값이 배열이 아닙니다.")
         items = [QueueItem.from_dict(dict(item)) for item in raw_items]
-        if len(items) > MAX_QUEUE_ITEMS:
-            raise QueueStoreError(f"작업 큐에는 최대 {MAX_QUEUE_ITEMS}개만 저장할 수 있습니다.")
+        if sum(item.status != QueueItemStatus.COMPLETED for item in items) > MAX_QUEUE_ITEMS:
+            raise QueueStoreError(f"미완료 작업은 최대 {MAX_QUEUE_ITEMS}개만 저장할 수 있습니다.")
         item_ids = [item.item_id for item in items]
         if len(item_ids) != len(set(item_ids)):
             raise QueueStoreError("작업 큐 항목 ID가 중복되었습니다.")
@@ -191,7 +191,7 @@ class JobQueue:
         return any(_output_key(item.job_config()) == key for item in self.items)
 
     def add(self, config: JobConfig) -> QueueItem:
-        if len(self.items) >= MAX_QUEUE_ITEMS:
+        if self.pending_count >= MAX_QUEUE_ITEMS:
             raise QueueStoreError(f"작업 큐에는 최대 {MAX_QUEUE_ITEMS}개까지 넣을 수 있습니다.")
         for item in self.items:
             queued = item.job_config()

@@ -154,7 +154,7 @@ Item {
                         }
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: bridge.tr("여기를 누르면 파일 하나를 선택합니다.", bridge.uiLanguage)
+                            text: bridge.tr("여기를 눌러 여러 파일을 선택해도 큐에 추가됩니다.", bridge.uiLanguage)
                             color: Theme.inkFaint
                             font.family: Theme.family
                             font.pixelSize: 12
@@ -456,7 +456,7 @@ Item {
                     ? bridge.tr("완료된 배치와 보류 배치는 자동으로 다시 요청하지 않습니다.", bridge.uiLanguage)
                     : bridge.tr("완료 파일 6개를 출력합니다. 전사와 번역 체크포인트는 자동 저장됩니다.", bridge.uiLanguage)
                       + " · " + bridge.tr("큐", bridge.uiLanguage) + " "
-                      + bridge.queueCount + "/" + bridge.queueCapacity
+                      + bridge.queuePendingCount + "/" + bridge.queueCapacity
             AppButton {
                 visible: !bridge.resumeSettingsMode && bridge.canStart
                 text: bridge.tr("큐에 추가", bridge.uiLanguage)

@@ -37,7 +37,8 @@ JUNK_PATTERNS = (
     re.compile(r"^[\s.…⋯]+$"),
     re.compile(r"^[\s.…⋯]+(?:라고|거든요|주세요|예요|야|니까|거예요|입니다)[.!?…\s]*$"),
     re.compile(r"[.…⋯]{2,}.*?[.…⋯]{2,}.*?(?:라고|거든요|주세요|예요|니까)"),
-    re.compile(r"^(?:저|그|이|아니)[.…⋯\s]+.*?(?:라고|주세요)[.…⋯\s]*$"),
+    # Ordinary spacing after a pronoun is not an ellipsis fragment.
+    re.compile(r"^(?:저|그|이|아니)\s*[.…⋯]+.*?(?:라고|주세요)[.…⋯\s]*$"),
 )
 
 

@@ -94,7 +94,7 @@ class SubtitleTests(unittest.TestCase):
             ko.write_text("1\n00:00:00,000 --> 00:00:01,000\nはい\n", encoding="utf-8")
             self.assertEqual(validate_srt_pair(ja, ko).japanese_residue, 1)
 
-    def test_rejects_fragmentary_ellipsis_block(self) -> None:
+    def test_counts_fragmentary_ellipsis_block(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             ja = root / "ja.srt"
@@ -119,6 +119,7 @@ class SubtitleTests(unittest.TestCase):
             ("아니 … 주세요", 1),
             ("…", 1),
             ("…라고", 1),
+            ("…라고?", 1),
         )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -134,7 +135,7 @@ class SubtitleTests(unittest.TestCase):
                     )
                     result = validate_srt_pair(source, target)
                     self.assertEqual(result.junk_fragments, expected)
-                    self.assertEqual(result.ok, expected == 0)
+                    self.assertTrue(result.ok)  # a candidate never fails the job
 
     def test_goodnight_check_does_not_match_grew_well(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

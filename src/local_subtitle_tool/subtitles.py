@@ -33,6 +33,8 @@ JAPANESE_RESIDUE_PATTERN = re.compile(
     r"[\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]"
 )
 FORBIDDEN_MARKERS = ("(검토)", "[검토]", "대사 확인 필요", "번역 검토", "(要確認)", "【要確認】")
+# Shapes that a broken translation used to leave behind. A correct line can look the same
+# (「って」 -> "…라고?"), so a match is listed in the report and never fails the job.
 JUNK_PATTERNS = (
     re.compile(r"^[\s.…⋯]+$"),
     re.compile(r"^[\s.…⋯]+(?:라고|거든요|주세요|예요|야|니까|거예요|입니다)[.!?…\s]*$"),
@@ -51,6 +53,19 @@ class Cue:
     ko: str
     raw_ids: list[int]
     speaker: str | None = None
+
+
+def _junk_patterns(language_pair: str) -> tuple[re.Pattern[str], ...]:
+    # The Korean endings were collected from Japanese to Korean. Directions added in
+    # 0.11.0 only look for cues made of dots.
+    spec = direction(language_pair)
+    if spec.key == "ja-ko":
+        return JUNK_PATTERNS
+    return () if spec.legacy else JUNK_PATTERNS[:1]
+
+
+def _is_junk_candidate(text: str, patterns: tuple[re.Pattern[str], ...]) -> bool:
+    return any(pattern.search(text.strip()) for pattern in patterns)
 
 
 @dataclass(slots=True)
@@ -372,19 +387,12 @@ def validate_srt_pair(
 
     English left in a translation is not checked here: it cannot be told apart from
     names with certainty, so the translator sends suspects to review instead.
+    ``junk_fragments`` is informational for the same reason: it does not affect ``ok``.
     """
 
     spec = direction(language_pair)
     residue_pattern = spec.residue
-    # The Korean junk patterns and the "잘 자" check were written for Japanese to
-    # Korean. Directions added in 0.11.0 only reject cues made of dots, so that a
-    # correct translation is never blocked by a check meant for another language.
-    if spec.key == "ja-ko":
-        junk_patterns = JUNK_PATTERNS
-    elif spec.legacy:
-        junk_patterns = ()
-    else:
-        junk_patterns = JUNK_PATTERNS[:1]
+    junk_patterns = _junk_patterns(language_pair)
     ja_cues = parse_srt(ja_path)
     ko_cues = parse_srt(ko_path)
     timing_mismatches = abs(len(ja_cues) - len(ko_cues))
@@ -419,7 +427,7 @@ def validate_srt_pair(
             japanese_residue += 1
         if any(marker in ko_text for marker in FORBIDDEN_MARKERS):
             forbidden_markers += 1
-        if any(pattern.search(ko_text.strip()) for pattern in junk_patterns):
+        if _is_junk_candidate(ko_text, junk_patterns):
             junk_fragments += 1
 
     ok = not any(
@@ -430,7 +438,6 @@ def validate_srt_pair(
             duration_overruns,
             japanese_residue,
             forbidden_markers,
-            junk_fragments,
             goodnight_false_positives,
         )
     )
@@ -542,8 +549,8 @@ def _report_text(
 - 언어 방향: {config.direction.label}
 - 번역 자막에 남은 원문 문자 수: {values.get("japanese_residue", 0)}
 - 금지 표식 수: {values.get("forbidden_markers", 0)}
-- 번역 찌꺼기 후보 수: {values.get("junk_fragments", 0)}
-
+- 번역 찌꺼기 후보 수(확인용): {values.get("junk_fragments", 0)}
+{_junk_lines(cues or [], config.language_pair)}
 ## 구간별 번역 실행 기록
 
 {translation_history}
@@ -556,6 +563,18 @@ def _report_text(
 
 {_coverage_text(raw, decisions, cues or [])}
 """
+
+
+def _junk_lines(cues: list[Cue], language_pair: str) -> str:
+    """The cues behind the junk count, so that they can be checked by hand."""
+
+    patterns = _junk_patterns(language_pair)
+    return "".join(
+        f"  - {cue.index}번 {_format_timestamp(cue.start)}: "
+        f"{' '.join(cue.ja.split())} → {' '.join(cue.ko.split())}\n"
+        for cue in cues
+        if _is_junk_candidate(cue.ko, patterns)
+    )
 
 
 def _merge_polish_report(data: dict[str, Any] | None) -> str:

@@ -189,7 +189,7 @@ class RescueReviewBridgeTests(unittest.TestCase):
                 }
             ]
 
-            bridge.noteReviewActivity()
+            bridge._arm_review_idle_timer()
 
             self.assertFalse(bridge.reviewAutoAcceptActive)
 

@@ -12,7 +12,7 @@ from .core import JobConfig, atomic_write_json
 from .diagnostics import app_data_dir
 
 QUEUE_SCHEMA_VERSION = 1
-MAX_QUEUE_ITEMS = 10
+MAX_QUEUE_ITEMS = 20
 
 
 class QueueStoreError(RuntimeError):
@@ -264,6 +264,49 @@ class JobQueue:
         self.active = False
         self.paused_reason = message
         self._save()
+
+    def set_aside(self, item_id: str, message: str) -> None:
+        """Keep a failed item for later without stopping the rest of the queue."""
+
+        item = self.get(item_id)
+        item.status = QueueItemStatus.BLOCKED.value
+        item.updated_at = _now()
+        item.error = message
+        if self.current_item_id == item_id:
+            self.current_item_id = None
+        self._save()
+
+    def retry(self, item_id: str) -> QueueItem:
+        """Put a blocked item back as the next one to run."""
+
+        item = self.get(item_id)
+        if item.status != QueueItemStatus.BLOCKED:
+            raise QueueStoreError("막힌 작업만 다시 시도할 수 있습니다.")
+        item.status = QueueItemStatus.WAITING.value
+        item.updated_at = _now()
+        item.error = None
+        if self.current_item_id == item_id:
+            self.current_item_id = None
+        self.items.remove(item)
+        first = self.next_waiting()
+        self.items.insert(self.items.index(first) if first else len(self.items), item)
+        self._save()
+        return item
+
+    def retry_set_aside(self) -> None:
+        """Every blocked item waits again; for a start with nothing else left to run."""
+
+        for item in self.items:
+            if item.status == QueueItemStatus.BLOCKED:
+                item.status = QueueItemStatus.WAITING.value
+                item.updated_at = _now()
+                item.error = None
+        self.current_item_id = None
+        self._save()
+
+    @property
+    def blocked_count(self) -> int:
+        return sum(item.status == QueueItemStatus.BLOCKED for item in self.items)
 
     def retry_blocked(self) -> QueueItem | None:
         item = self.current

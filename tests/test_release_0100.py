@@ -133,7 +133,7 @@ class Release0100Tests(unittest.TestCase):
             self.assertEqual(queue.items[0].status, QueueItemStatus.BLOCKED)
             self.assertEqual(queue.items[1].status, QueueItemStatus.WAITING)
 
-    def test_failed_srt_validation_pauses_queue_and_does_not_start_next_job(self) -> None:
+    def test_failed_srt_validation_sets_the_job_aside_and_starts_the_next(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             queue = JobQueue(root / "queue.json")
@@ -158,10 +158,11 @@ class Release0100Tests(unittest.TestCase):
                 bridge._finish_operation("job", (first, _validation(ok=False)), None)
 
             self.assertEqual(starts, ["A"])
-            self.assertFalse(queue.active)
+            self.assertTrue(queue.active)
+            self.assertIsNone(queue.current)
             self.assertEqual(queue.items[0].status, QueueItemStatus.BLOCKED)
             self.assertEqual(queue.items[1].status, QueueItemStatus.WAITING)
-            single_shot.assert_not_called()
+            single_shot.assert_called_once()
 
     def test_review_keeps_current_item_and_never_advances_queue(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -25,14 +25,14 @@ class JobQueueTests(unittest.TestCase):
         values.update(changes)
         return JobConfig(**values)  # type: ignore[arg-type]
 
-    def test_maximum_ten_and_duplicate_outputs_are_rejected(self) -> None:
+    def test_queue_limit_and_duplicate_outputs_are_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             queue = JobQueue(root / "queue.json")
             for index in range(MAX_QUEUE_ITEMS):
                 queue.add(self._config(root, f"CODE-{index:03d}"))
             self.assertEqual(len(queue.items), MAX_QUEUE_ITEMS)
-            with self.assertRaisesRegex(QueueStoreError, "최대 10개"):
+            with self.assertRaisesRegex(QueueStoreError, "최대 20개"):
                 queue.add(self._config(root, "CODE-999"))
 
             smaller = JobQueue(root / "other.json")
@@ -99,7 +99,7 @@ class JobQueueTests(unittest.TestCase):
                 ],
                 [item.item_id for item in completed],
             )
-            with self.assertRaisesRegex(QueueStoreError, "최대 10개"):
+            with self.assertRaisesRegex(QueueStoreError, "최대 20개"):
                 restored.add(self._config(root, "TOO-MANY"))
 
     def test_order_and_state_are_persisted(self) -> None:

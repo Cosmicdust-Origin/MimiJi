@@ -30,6 +30,8 @@ Item {
             spacing: 3
             Text {
                 text: root.title
+                Layout.fillWidth: true
+                elide: Text.ElideRight
                 color: Theme.ink
                 font.family: Theme.family
                 font.pixelSize: 13

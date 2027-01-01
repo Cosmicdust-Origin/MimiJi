@@ -14,10 +14,10 @@ Item {
 
         PageHeader {
             Layout.fillWidth: true
-            eyebrow: bridge.code
+            eyebrow: bridge.jobCode
             title: bridge.taskTitle
             description: bridge.busy
-                         ? bridge.tr("설정은 작업이 끝나거나 중지될 때까지 잠깁니다.", bridge.uiLanguage)
+                         ? bridge.tr("다음 영상은 새 작업에서 큐에 추가할 수 있습니다. 고급 설정은 작업이 끝날 때까지 잠깁니다.", bridge.uiLanguage)
                          : bridge.taskDetail
             AppButton {
                 text: bridge.tr("작업 중지", bridge.uiLanguage)
@@ -340,13 +340,13 @@ Item {
                     Text { text: bridge.tr("전사", bridge.uiLanguage); color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 11 }
                     Text { text: "large-v3"; color: Theme.ink; font.family: Theme.family; font.pixelSize: 11; font.weight: Font.DemiBold }
                     Text { text: bridge.tr("번역", bridge.uiLanguage); color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 11 }
-                    Text { text: bridge.model; color: Theme.ink; font.family: Theme.family; font.pixelSize: 11; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
+                    Text { text: bridge.jobModel; color: Theme.ink; font.family: Theme.family; font.pixelSize: 11; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
                     Text { text: bridge.tr("사고", bridge.uiLanguage); color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 11 }
-                    Text { text: bridge.reasoning; color: Theme.ink; font.family: Theme.family; font.pixelSize: 11; font.weight: Font.DemiBold }
+                    Text { text: bridge.jobReasoning; color: Theme.ink; font.family: Theme.family; font.pixelSize: 11; font.weight: Font.DemiBold }
                     Text { text: bridge.tr("속도", bridge.uiLanguage); color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 11 }
-                    Text { text: bridge.speedMode; color: Theme.ink; font.family: Theme.family; font.pixelSize: 11; font.weight: Font.DemiBold }
+                    Text { text: bridge.jobSpeed; color: Theme.ink; font.family: Theme.family; font.pixelSize: 11; font.weight: Font.DemiBold }
                     Text { text: bridge.tr("화자", bridge.uiLanguage); color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 11 }
-                    Text { text: bridge.diarizationEnabled ? bridge.diarizationAlignment : bridge.tr("사용 안 함", bridge.uiLanguage); color: Theme.ink; font.family: Theme.family; font.pixelSize: 11; font.weight: Font.DemiBold }
+                    Text { text: bridge.jobSpeakers ? bridge.jobSpeakers : bridge.tr("사용 안 함", bridge.uiLanguage); color: Theme.ink; font.family: Theme.family; font.pixelSize: 11; font.weight: Font.DemiBold }
                     Text { visible: bridge.requestPhase.length > 0; text: bridge.tr("요청", bridge.uiLanguage); color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 11 }
                     Text { visible: bridge.requestPhase.length > 0; text: bridge.requestPhase; color: Theme.ink; font.family: Theme.family; font.pixelSize: 11; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
                     Text { visible: bridge.requestPhase.length > 0; text: bridge.tr("배치 경과", bridge.uiLanguage); color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 11 }
@@ -374,7 +374,7 @@ Item {
             detail: bridge.tr("다시 실행하면 마지막 안전 지점부터 이어집니다.", bridge.uiLanguage)
             AppButton {
                 text: bridge.tr("작업 폴더 열기", bridge.uiLanguage)
-                enabled: bridge.outputDir.length > 0
+                enabled: bridge.jobCode.length > 0
                 onClicked: bridge.openOutputFolder()
             }
         }

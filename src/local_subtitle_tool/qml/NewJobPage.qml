@@ -7,13 +7,15 @@ import "components"
 
 Item {
     id: root
+    // Near the minimum window size the settings column gives way to the video column.
+    readonly property bool narrow: width < 860
 
     // Videos can be dropped anywhere on the page.
     DropArea {
         id: dropArea
         objectName: "videoDropArea"
         anchors.fill: parent
-        enabled: !bridge.busy && !bridge.resumeSettingsMode
+        enabled: !bridge.resumeSettingsMode
         onDropped: drop => {
             const videos = []
             for (let index = 0; index < drop.urls.length; index++)
@@ -61,7 +63,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredWidth: 620
-                Layout.rightMargin: 28
+                Layout.rightMargin: root.narrow ? 18 : 28
                 Layout.topMargin: 22
                 spacing: 0
 
@@ -113,7 +115,7 @@ Item {
                     AppButton {
                         text: bridge.videoPath ? bridge.tr("다른 파일", bridge.uiLanguage) : bridge.tr("파일 선택", bridge.uiLanguage)
                         kind: "quiet"
-                        enabled: !bridge.busy && !bridge.resumeSettingsMode
+                        enabled: !bridge.resumeSettingsMode
                         onClicked: bridge.chooseVideo()
                     }
                 }
@@ -126,7 +128,7 @@ Item {
 
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 122
+                    Layout.preferredHeight: Math.max(122, dropText.implicitHeight + 28)
                     Layout.topMargin: 18
                     color: "transparent"
                     border.width: 1
@@ -135,10 +137,14 @@ Item {
                     BracketFrame { size: 14 }
 
                     Column {
+                        id: dropText
                         anchors.centerIn: parent
+                        width: parent.width - 28
                         spacing: 6
                         Text {
-                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.Wrap
                             text: bridge.tr("영상을 끌어 놓으면 작업 큐에 준비합니다.", bridge.uiLanguage)
                             color: Theme.ink
                             font.family: Theme.family
@@ -146,14 +152,18 @@ Item {
                             font.weight: Font.DemiBold
                         }
                         Text {
-                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.Wrap
                             text: bridge.tr("여러 개도 놓은 순서대로 추가하며, 이 화면에서 바로 시작할 수 있습니다.", bridge.uiLanguage)
                             color: Theme.inkFaint
                             font.family: Theme.family
                             font.pixelSize: 12
                         }
                         Text {
-                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.Wrap
                             text: bridge.tr("여기를 눌러 여러 파일을 선택해도 큐에 추가됩니다.", bridge.uiLanguage)
                             color: Theme.inkFaint
                             font.family: Theme.family
@@ -162,7 +172,7 @@ Item {
                     }
                     MouseArea {
                         anchors.fill: parent
-                        enabled: !bridge.busy && !bridge.resumeSettingsMode
+                        enabled: !bridge.resumeSettingsMode
                         cursorShape: Qt.PointingHandCursor
                         onClicked: bridge.chooseVideo()
                     }
@@ -239,9 +249,9 @@ Item {
             // The settings column scrolls when it is taller than the window.
             ScrollView {
                 id: settingsScroll
-                Layout.preferredWidth: 440
+                Layout.preferredWidth: root.narrow ? 350 : 440
                 Layout.fillHeight: true
-                Layout.leftMargin: 28
+                Layout.leftMargin: root.narrow ? 18 : 28
                 clip: true
                 contentWidth: availableWidth
                 contentHeight: settingsColumn.implicitHeight + 40
@@ -312,7 +322,7 @@ Item {
                             Layout.preferredWidth: 100
                             model: bridge.languageNames
                             currentIndex: Math.max(0, bridge.languageCodes.indexOf(bridge.formSourceLanguage))
-                            enabled: !bridge.busy && !bridge.resumeSettingsMode
+                            enabled: !bridge.resumeSettingsMode
                             onActivated: index => bridge.formSourceLanguage = bridge.languageCodes[index]
                         }
                         Text { text: "→"; color: Theme.inkFaint; font.family: Theme.family; font.pixelSize: 14 }
@@ -322,7 +332,7 @@ Item {
                             Layout.preferredWidth: 100
                             model: bridge.languageNames
                             currentIndex: Math.max(0, bridge.languageCodes.indexOf(bridge.formTargetLanguage))
-                            enabled: !bridge.busy && !bridge.resumeSettingsMode
+                            enabled: !bridge.resumeSettingsMode
                             onActivated: index => bridge.formTargetLanguage = bridge.languageCodes[index]
                         }
                     }
@@ -332,7 +342,6 @@ Item {
                         model: ["codex", "claude"]
                         textRole: ""
                         currentIndex: model.indexOf(bridge.provider)
-                        enabled: !bridge.busy
                         displayText: bridge.providerLabel
                         onActivated: bridge.provider = currentText
                     }
@@ -341,7 +350,6 @@ Item {
                         Layout.fillWidth: true
                         model: bridge.modelLabels
                         currentIndex: Math.max(0, bridge.modelOptions.indexOf(bridge.model))
-                        enabled: !bridge.busy
                         onActivated: index => bridge.model = bridge.modelOptions[index]
                     }
                     Text { text: bridge.tr("사고 수준", bridge.uiLanguage); color: Theme.inkSoft; font.family: Theme.family; font.pixelSize: 12 }
@@ -349,7 +357,6 @@ Item {
                         Layout.fillWidth: true
                         model: bridge.reasoningLabels
                         currentIndex: Math.max(0, bridge.reasoningOptions.indexOf(bridge.reasoning))
-                        enabled: !bridge.busy
                         onActivated: index => bridge.reasoning = bridge.reasoningOptions[index]
                     }
                     Text { text: bridge.tr("처리 속도", bridge.uiLanguage); color: Theme.inkSoft; font.family: Theme.family; font.pixelSize: 12 }
@@ -357,7 +364,7 @@ Item {
                         Layout.fillWidth: true
                         model: bridge.speedLabels
                         currentIndex: Math.max(0, bridge.speedOptions.indexOf(bridge.speedMode))
-                        enabled: !bridge.busy && bridge.provider === "codex"
+                        enabled: bridge.provider === "codex"
                         onActivated: index => bridge.speedMode = bridge.speedOptions[index]
                     }
                     Text { text: bridge.tr("작품 제목", bridge.uiLanguage); color: Theme.inkSoft; font.family: Theme.family; font.pixelSize: 12 }
@@ -365,7 +372,7 @@ Item {
                         Layout.fillWidth: true
                         text: bridge.code
                         placeholderText: bridge.tr("영상을 고르면 파일 이름에서 채웁니다", bridge.uiLanguage)
-                        enabled: !bridge.busy && !bridge.resumeSettingsMode
+                        enabled: !bridge.resumeSettingsMode
                         onTextEdited: bridge.code = text
                     }
                 }
@@ -390,7 +397,7 @@ Item {
                     Layout.topMargin: 4
                     text: bridge.termHints
                     placeholderText: bridge.tr("예: 역모, 도승지, 중전 (쉼표로 구분)", bridge.uiLanguage)
-                    enabled: !bridge.busy && !bridge.resumeSettingsMode
+                    enabled: !bridge.resumeSettingsMode
                     onTextEdited: bridge.termHints = text
                 }
                 Text {
@@ -418,13 +425,13 @@ Item {
                         Layout.fillWidth: true
                         text: bridge.outputDir
                         placeholderText: bridge.tr("출력 폴더를 선택하십시오.", bridge.uiLanguage)
-                        enabled: !bridge.busy && !bridge.resumeSettingsMode
+                        enabled: !bridge.resumeSettingsMode
                         onTextEdited: bridge.outputDir = text
                     }
                     AppButton {
                         text: bridge.tr("선택", bridge.uiLanguage)
                         kind: "quiet"
-                        enabled: !bridge.busy && !bridge.resumeSettingsMode
+                        enabled: !bridge.resumeSettingsMode
                         onClicked: bridge.chooseOutput()
                     }
                 }
@@ -447,6 +454,10 @@ Item {
                    ? bridge.tr("남은 번역 배치에 적용할 설정을 확인하십시오.", bridge.uiLanguage)
                    : bridge.diarizationEnabled && !bridge.diarizationReady
                    ? bridge.tr("고급 설정에서 화자 분리를 준비하십시오.", bridge.uiLanguage)
+                   : bridge.busy
+                     ? (bridge.canEnqueue
+                        ? bridge.tr("작업 중입니다. 이 영상을 큐에 추가할 수 있습니다.", bridge.uiLanguage)
+                        : bridge.tr("작업 중입니다. 다음 영상을 골라 큐에 추가하십시오.", bridge.uiLanguage))
                    : bridge.canStart
                      ? bridge.tr("작업을 시작할 수 있습니다.", bridge.uiLanguage)
                      : bridge.queueCanStart
@@ -458,9 +469,11 @@ Item {
                       + " · " + bridge.tr("큐", bridge.uiLanguage) + " "
                       + bridge.queuePendingCount + "/" + bridge.queueCapacity
             AppButton {
-                visible: !bridge.resumeSettingsMode && bridge.canStart
+                objectName: "enqueueButton"
+                visible: !bridge.resumeSettingsMode && (bridge.busy || bridge.canStart)
                 text: bridge.tr("큐에 추가", bridge.uiLanguage)
-                enabled: bridge.canStart && bridge.queueCanAdd
+                kind: bridge.busy ? "primary" : "default"
+                enabled: bridge.canEnqueue
                 onClicked: bridge.enqueueJob()
             }
             AppButton {
@@ -470,6 +483,7 @@ Item {
                 onClicked: bridge.showScreen("queue")
             }
             AppButton {
+                visible: !bridge.busy || bridge.resumeSettingsMode
                 text: bridge.resumeSettingsMode
                       ? bridge.tr("새 설정으로 이어하기", bridge.uiLanguage)
                       : bridge.canStart

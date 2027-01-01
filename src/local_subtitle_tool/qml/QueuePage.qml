@@ -32,7 +32,7 @@ Item {
             }
             AppButton {
                 text: bridge.tr("새 작업", bridge.uiLanguage)
-                enabled: !bridge.busy && bridge.queueCanAdd
+                enabled: bridge.queueCanAdd
                 onClicked: bridge.newJob()
             }
         }
@@ -52,8 +52,11 @@ Item {
 
                 ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.horizontalStretchFactor: 1
                     spacing: 3
                     Text {
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
                         text: bridge.queueActive
                               ? bridge.tr("다음 작업 자동 시작이 켜져 있습니다.", bridge.uiLanguage)
                               : bridge.tr("작업 큐가 일시정지되어 있습니다.", bridge.uiLanguage)
@@ -85,7 +88,7 @@ Item {
                     onClicked: bridge.pauseQueue()
                 }
                 AppButton {
-                    visible: bridge.busy && bridge.queuePendingCount > 0
+                    visible: bridge.busy && bridge.queueRunning
                     text: bridge.tr("현재 작업 중지", bridge.uiLanguage)
                     kind: "quiet"
                     onClicked: bridge.stopCurrentQueueJob()
@@ -121,7 +124,7 @@ Item {
                     width: parent.width
                     topPadding: 16
                     bottomPadding: 8
-                    text: bridge.tr("현재 작업", bridge.uiLanguage)
+                    text: bridge.tr("현재 작업과 확인이 필요한 작업", bridge.uiLanguage)
                     color: Theme.inkFaint
                     font.family: Theme.family
                     font.pixelSize: 11
@@ -133,7 +136,7 @@ Item {
                     delegate: Item {
                         required property var modelData
                         width: parent.width
-                        height: modelData.error ? 102 : 84
+                        height: Math.max(84, currentRow.implicitHeight + 24)
 
                         Rectangle {
                             anchors.left: parent.left
@@ -144,6 +147,7 @@ Item {
                         }
 
                         RowLayout {
+                            id: currentRow
                             anchors.fill: parent
                             spacing: 16
 
@@ -181,7 +185,9 @@ Item {
                                 }
                             }
                             ColumnLayout {
-                                Layout.preferredWidth: 250
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 150
+                                Layout.maximumWidth: 250
                                 spacing: 4
                                 Text {
                                     text: modelData.status_label
@@ -207,6 +213,29 @@ Item {
                                 kind: "quiet"
                                 enabled: modelData.status === "review" && !bridge.busy
                                 onClicked: bridge.showScreen("review")
+                            }
+                            AppButton {
+                                objectName: "queueSkip"
+                                // Only the item that stopped the queue can be passed over.
+                                visible: modelData.status === "blocked" && modelData.current
+                                         && bridge.queueWaitingItems.length > 0
+                                text: bridge.tr("건너뛰기", bridge.uiLanguage)
+                                enabled: !bridge.busy && !bridge.reviewBusy
+                                onClicked: bridge.skipQueueItem(modelData.item_id)
+                            }
+                            AppButton {
+                                objectName: "queueRetry"
+                                visible: modelData.status === "blocked"
+                                text: bridge.tr("다시 시도", bridge.uiLanguage)
+                                enabled: !bridge.reviewBusy
+                                onClicked: bridge.retryQueueItem(modelData.item_id)
+                            }
+                            AppButton {
+                                objectName: "queueRemoveBlocked"
+                                visible: modelData.status === "blocked"
+                                text: bridge.tr("제거", bridge.uiLanguage)
+                                kind: "quiet"
+                                onClicked: bridge.removeQueueItem(modelData.item_id)
                             }
                         }
                     }
@@ -452,7 +481,7 @@ Item {
         FooterBar {
             Layout.fillWidth: true
             title: bridge.tr("작품별 번역 세션과 체크포인트를 분리합니다.", bridge.uiLanguage)
-            detail: bridge.tr("오류, 사용량 한도, 로그인 문제 또는 수동 검토가 남으면 다음 작업을 자동으로 시작하지 않습니다.", bridge.uiLanguage)
+            detail: bridge.tr("오류가 난 영상은 건너뛰고 계속합니다. 사용량 한도, 로그인 문제, 수동 검토가 남으면 멈춥니다.", bridge.uiLanguage)
         }
     }
 }

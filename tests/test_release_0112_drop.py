@@ -90,10 +90,13 @@ class DropToQueueTests(unittest.TestCase):
         )
 
     def test_queue_limit_keeps_the_first_files(self) -> None:
-        names = [f"clip{index:02d}.mp4" for index in range(12)]
+        names = [f"clip{index:02d}.mp4" for index in range(22)]
         self.bridge.enqueueDroppedVideos(self.videos(*names))
-        self.assertEqual([c.video_path.name for c in self.queued()], names[:10])
-        self.assertIn("2개는 넣지 못했습니다", self.messages[-1])
+        self.assertEqual([c.video_path.name for c in self.queued()], names[:20])
+        message = self.messages[-1]
+        self.assertIn("20개를 큐에 추가하고 2개는 넣지 못했습니다", message)
+        self.assertEqual(message.splitlines()[1:], ["큐 한도(20개)로 2개를 추가하지 못했습니다."])
+        self.assertNotRegex(translate_ui(message, "ja"), "[가-힣]")
 
     def test_files_that_infer_the_same_title_stay_separate(self) -> None:
         self.bridge.enqueueDroppedVideos(self.videos("ABC-123-cd1.mp4", "ABC-123-cd2.mp4"))
@@ -125,11 +128,11 @@ class DropToQueueTests(unittest.TestCase):
             [*old_names, "single.mp4", *selected_names],
         )
         self.assertEqual(self.bridge.queuePendingCount, 5)
-        self.assertIn("현재 5/10개입니다.", self.messages[-1])
+        self.assertIn("현재 5/20개입니다.", self.messages[-1])
         dropped = ["last.mp4", "next.mp4", "final.mp4"]
         self.bridge.enqueueDroppedVideos(self.videos(*dropped))
         self.assertEqual([config.video_path.name for config in self.queued()][-3:], dropped)
-        self.assertIn("현재 8/10개입니다.", self.messages[-1])
+        self.assertIn("현재 8/20개입니다.", self.messages[-1])
 
     def test_a_chosen_output_folder_is_used_for_every_file(self) -> None:
         self.bridge.outputDir = str(self.root / "all")

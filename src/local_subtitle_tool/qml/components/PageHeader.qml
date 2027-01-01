@@ -19,14 +19,18 @@ Item {
             Layout.fillWidth: true
             spacing: 5
             Text {
+                Layout.fillWidth: true
                 text: root.eyebrow.toUpperCase()
+                elide: Text.ElideRight
                 color: Theme.accent
                 font.family: Theme.mono
                 font.pixelSize: 12
                 font.letterSpacing: 2.0
             }
             Text {
+                Layout.fillWidth: true
                 text: root.title
+                elide: Text.ElideRight
                 color: Theme.ink
                 font.family: Theme.family
                 font.pixelSize: 27

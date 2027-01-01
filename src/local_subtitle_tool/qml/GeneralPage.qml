@@ -6,7 +6,8 @@ import "."
 import "components"
 
 Item {
-    id: root
+    id: page
+    readonly property bool narrow: width < 980
     objectName: "generalPage"
 
     component SettingLabel: ColumnLayout {
@@ -46,7 +47,7 @@ Item {
             ScrollView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.rightMargin: 30
+                Layout.rightMargin: page.narrow ? 0 : 30
                 contentWidth: availableWidth
                 clip: true
 
@@ -183,8 +184,8 @@ Item {
                             objectName: "copySubtitleChoice"
                             Layout.preferredWidth: 250
                             model: [bridge.tr("복사 안 함 (기본)", bridge.uiLanguage), bridge.tr("영상이름.srt", bridge.uiLanguage), bridge.tr("영상이름.언어코드.srt", bridge.uiLanguage)]
-                            currentIndex: Math.max(0, root.copyModes.indexOf(bridge.copySubtitleMode))
-                            onActivated: bridge.copySubtitleMode = root.copyModes[currentIndex]
+                            currentIndex: Math.max(0, page.copyModes.indexOf(bridge.copySubtitleMode))
+                            onActivated: bridge.copySubtitleMode = page.copyModes[currentIndex]
                         }
                     }
                     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.line }
@@ -290,9 +291,10 @@ Item {
                 }
             }
 
-            Rectangle { Layout.fillHeight: true; Layout.preferredWidth: 1; color: Theme.line }
+            Rectangle { visible: !page.narrow; Layout.fillHeight: true; Layout.preferredWidth: 1; color: Theme.line }
 
             Text {
+                visible: !page.narrow
                 Layout.preferredWidth: 250
                 Layout.fillHeight: true
                 Layout.leftMargin: 28

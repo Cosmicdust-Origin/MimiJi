@@ -34,6 +34,12 @@ Item {
 
     readonly property bool idle: !bridge.busy && !bridge.reviewBusy
 
+    function saveDraft(rawId, ja, ko) {
+        if (root.drafts[rawId] === undefined || ko.trim().length === 0)
+            return false
+        return bridge.autosaveReviewEdit(rawId, ja, ko)
+    }
+
     TapHandler {
         acceptedButtons: Qt.LeftButton
         onTapped: bridge.noteReviewActivity()
@@ -45,20 +51,11 @@ Item {
 
         PageHeader {
             Layout.fillWidth: true
-            eyebrow: bridge.code
+            eyebrow: bridge.jobCode
             title: bridge.tr("번역 검토", bridge.uiLanguage)
             description: bridge.reviewUnresolvedCount > 0
                          ? bridge.tr("미해결 ", bridge.uiLanguage) + bridge.reviewUnresolvedCount + bridge.tr("개가 남아 있어 아직 자막 파일을 만들지 않았습니다.", bridge.uiLanguage)
                          : bridge.tr("모든 항목을 처리했습니다. 아래 '자막 만들기'를 누르십시오.", bridge.uiLanguage)
-            Text {
-                visible: bridge.reviewAutoAcceptActive
-                text: bridge.reviewAutoAcceptSeconds
-                      + bridge.tr(bridge.strictReview ? "초 후 자동 채택" : "초 후 자동 처리", bridge.uiLanguage)
-                color: Theme.inkSoft
-                font.family: Theme.family
-                font.pixelSize: 12
-                font.weight: Font.DemiBold
-            }
             AppButton {
                 text: bridge.tr("모델 번역 모두 채택 (", bridge.uiLanguage) + bridge.reviewAcceptableCount + ")"
                 visible: bridge.reviewAcceptableCount > 0
@@ -107,6 +104,8 @@ Item {
                 }
                 Text {
                     Layout.fillWidth: true
+                    // A short window keeps its height for the lines to review.
+                    visible: root.height >= 600
                     text: bridge.tr("• 채택: '모델 번역'을 그대로 자막에 씁니다.\n", bridge.uiLanguage)
                           + bridge.tr("• 수정 저장: '", bridge.uiLanguage) + bridge.targetLanguageName + bridge.tr(" 자막' 칸을 고친 뒤 저장합니다. ", bridge.uiLanguage) + bridge.sourceLanguageName + bridge.tr(" 칸은 원문을 고칠 때만 바꾸면 됩니다.\n", bridge.uiLanguage)
                           + bridge.tr("• 삭제: 말이 없는 소리·잡음·잘못 인식된 줄처럼 자막에 넣을 필요가 없을 때 뺍니다.\n", bridge.uiLanguage)
@@ -119,7 +118,7 @@ Item {
                 }
                 Text {
                     Layout.fillWidth: true
-                    visible: bridge.reviewAutoDeleteCount > 0
+                    visible: bridge.reviewAutoAcceptActive && bridge.reviewAutoDeleteCount > 0
                     text: bridge.tr("아무 입력이 없으면 ", bridge.uiLanguage)
                           + bridge.reviewAutoDeleteCount
                           + bridge.tr("개를 자막에서 삭제하고 계속합니다. 직접 채택·수정하려면 지금 처리하십시오.", bridge.uiLanguage)
@@ -161,9 +160,18 @@ Item {
                         id: row
                         required property var modelData
                         readonly property bool held: modelData.kind === "held"
+                        // Set by an autosave, which leaves the rows (and the cursor) in place.
+                        property bool savedHere: false
+                        readonly property bool resolved: modelData.resolved || savedHere
                         readonly property bool hasModelKo: !held && modelData.ko.length > 0
                         width: parent.width
                         height: content.implicitHeight + 24
+
+                        function saveEdit() {
+                            saveTimer.stop()
+                            if (root.saveDraft(modelData.raw_id, jaField.text, koField.text))
+                                savedHere = true
+                        }
 
                         Rectangle {
                             anchors.left: parent.left
@@ -182,6 +190,18 @@ Item {
                             spacing: 6
                             opacity: row.modelData.resolved ? 0.6 : 1.0
 
+                            Timer {
+                                id: saveTimer
+                                interval: 1500
+                                onTriggered: {
+                                    // Hangul and kana still being composed are not text yet.
+                                    if (koField.inputMethodComposing || jaField.inputMethodComposing)
+                                        restart()
+                                    else
+                                        row.saveEdit()
+                                }
+                            }
+
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 12
@@ -199,18 +219,20 @@ Item {
                                     font.pixelSize: 12
                                 }
                                 Text {
-                                    text: row.modelData.resolved
+                                    text: row.savedHere && !row.modelData.resolved
+                                          ? "✓ " + bridge.tr("입력한 내용 자동 저장됨", bridge.uiLanguage)
+                                          : row.modelData.resolved
                                           ? "✓ " + row.modelData.resolution_label
                                           : (row.held
                                              ? (row.modelData.held_kind ? bridge.tr("보류 · ", bridge.uiLanguage) + row.modelData.held_kind : bridge.tr("보류", bridge.uiLanguage))
                                              : bridge.tr("검토 필요", bridge.uiLanguage))
-                                    color: row.modelData.resolved ? Theme.inkSoft : Theme.danger
+                                    color: row.resolved ? Theme.inkSoft : Theme.danger
                                     font.family: Theme.family
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
                                 }
                                 Text {
-                                    visible: !row.modelData.resolved
+                                    visible: !row.resolved
                                              && !row.held
                                              && !row.modelData.auto_accept_safe
                                     text: bridge.tr("자동 채택 제외", bridge.uiLanguage)
@@ -223,7 +245,11 @@ Item {
                                     text: bridge.tr("채택", bridge.uiLanguage)
                                     visible: row.hasModelKo && !row.modelData.resolved
                                     enabled: root.idle
-                                    onClicked: bridge.acceptReviewItem(row.modelData.raw_id)
+                                    onClicked: {
+                                        var rawId = row.modelData.raw_id
+                                        delete root.drafts[rawId]
+                                        bridge.acceptReviewItem(rawId)
+                                    }
                                 }
                                 AppButton {
                                     text: bridge.tr("삭제", bridge.uiLanguage)
@@ -328,7 +354,11 @@ Item {
                                             if (activeFocus)
                                                 bridge.noteReviewActivity()
                                         }
-                                        onTextEdited: root.setDraft(row.modelData.raw_id, "ko", text)
+                                        onTextEdited: {
+                                            root.setDraft(row.modelData.raw_id, "ko", text)
+                                            saveTimer.restart()
+                                        }
+                                        onEditingFinished: row.saveEdit()
                                     }
                                 }
                                 ColumnLayout {
@@ -351,7 +381,11 @@ Item {
                                             if (activeFocus)
                                                 bridge.noteReviewActivity()
                                         }
-                                        onTextEdited: root.setDraft(row.modelData.raw_id, "ja", text)
+                                        onTextEdited: {
+                                            root.setDraft(row.modelData.raw_id, "ja", text)
+                                            saveTimer.restart()
+                                        }
+                                        onEditingFinished: row.saveEdit()
                                     }
                                 }
                                 AppButton {
@@ -383,8 +417,56 @@ Item {
         Connections {
             target: reviewScroll.contentItem
             ignoreUnknownSignals: true
-            function onContentYChanged() {
+            // Only a real wheel or drag counts: rebuilding the list moves contentY too, and
+            // that must not stop an unattended queue.
+            function onMovementStarted() {
                 bridge.noteReviewActivity()
+            }
+        }
+
+        Connections {
+            target: reviewScroll.ScrollBar.vertical
+            function onPressedChanged() {
+                if (reviewScroll.ScrollBar.vertical.pressed)
+                    bridge.noteReviewActivity()
+            }
+        }
+
+        // What happens without the user, and the switch for it, in one line.
+        RowLayout {
+            id: autoRow
+            readonly property bool counting: bridge.reviewAutoAcceptActive || bridge.reviewAutoFinishActive
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            Layout.bottomMargin: 4
+            visible: counting || bridge.reviewAutoPaused
+            spacing: 12
+            Text {
+                Layout.fillWidth: true
+                text: bridge.reviewAutoAcceptActive
+                      ? bridge.reviewAutoAcceptSeconds
+                        + bridge.tr(bridge.strictReview ? "초 후 자동 채택" : "초 후 자동 처리", bridge.uiLanguage)
+                      : bridge.reviewAutoFinishActive
+                      ? bridge.reviewAutoFinishSeconds + bridge.tr("초 후 자동 시작", bridge.uiLanguage)
+                      : bridge.tr("자동 처리를 멈췄습니다. 남은 줄은 직접 처리할 때까지 그대로 둡니다.", bridge.uiLanguage)
+                color: Theme.inkSoft
+                font.family: Theme.family
+                font.pixelSize: 12
+                font.weight: autoRow.counting ? Font.DemiBold : Font.Normal
+                elide: Text.ElideRight
+            }
+            AppButton {
+                objectName: "reviewAutoToggle"
+                text: autoRow.counting
+                      ? bridge.tr("자동 처리 멈춤", bridge.uiLanguage)
+                      : bridge.tr("자동 처리 다시 시작", bridge.uiLanguage)
+                enabled: root.idle
+                onClicked: {
+                    if (autoRow.counting)
+                        bridge.pauseReviewAuto()
+                    else
+                        bridge.resumeReviewAuto()
+                }
             }
         }
 
@@ -399,15 +481,6 @@ Item {
                 kind: "quiet"
                 enabled: root.idle
                 onClicked: bridge.loadReviewItems()
-            }
-            Text {
-                visible: bridge.reviewAutoFinishActive
-                text: bridge.reviewAutoFinishSeconds
-                      + bridge.tr("초 후 자동 시작", bridge.uiLanguage)
-                color: Theme.inkSoft
-                font.family: Theme.family
-                font.pixelSize: 12
-                font.weight: Font.DemiBold
             }
             AppButton {
                 text: bridge.tr("자막 만들기", bridge.uiLanguage)

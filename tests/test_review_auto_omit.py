@@ -83,7 +83,7 @@ class ReviewAutoOmitTests(unittest.TestCase):
     def test_default_arms_the_countdown_even_when_nothing_is_safe(self) -> None:
         for items in ([RISKY], [NO_KO], [HELD], [RISKY, NO_KO, HELD]):
             self.bridge._review_items = [dict(item) for item in items]
-            self.bridge.noteReviewActivity()
+            self.bridge._arm_review_idle_timer()
             self.assertTrue(self.bridge.reviewAutoAcceptActive, items)
             self.assertEqual(self.bridge.reviewAutoAcceptSeconds, REVIEW_AUTO_ACCEPT_SECONDS)
 
@@ -91,12 +91,12 @@ class ReviewAutoOmitTests(unittest.TestCase):
         self.bridge.strictReview = True
         for items in ([RISKY], [NO_KO], [HELD], [RISKY, HELD]):
             self.bridge._review_items = [dict(item) for item in items]
-            self.bridge.noteReviewActivity()
+            self.bridge._arm_review_idle_timer()
             self.assertFalse(self.bridge.reviewAutoAcceptActive, items)
 
     def test_silence_accepts_safe_rows_and_omits_the_rest(self) -> None:
         self.bridge._review_items = [dict(i) for i in (SAFE, RISKY, NO_KO, HELD)]
-        self.bridge.noteReviewActivity()
+        self.bridge._arm_review_idle_timer()
         self.silence()
         with (
             patch(
@@ -128,7 +128,7 @@ class ReviewAutoOmitTests(unittest.TestCase):
 
     def test_silence_omits_when_there_is_nothing_to_accept(self) -> None:
         self.bridge._review_items = [dict(RISKY), dict(HELD)]
-        self.bridge.noteReviewActivity()
+        self.bridge._arm_review_idle_timer()
         self.silence()
         with (
             patch("local_subtitle_tool.bridge.accept_model_translations") as accept,
@@ -144,7 +144,7 @@ class ReviewAutoOmitTests(unittest.TestCase):
     def test_strict_review_never_omits(self) -> None:
         self.bridge.strictReview = True
         self.bridge._review_items = [dict(SAFE), dict(RISKY), dict(HELD)]
-        self.bridge.noteReviewActivity()
+        self.bridge._arm_review_idle_timer()
         self.silence()
         with (
             patch(
@@ -165,13 +165,12 @@ class ReviewAutoOmitTests(unittest.TestCase):
         self.assertFalse(self.bridge.reviewAutoAcceptActive)
         self.assertFalse(self.bridge.reviewAutoFinishActive)
 
-    def test_activity_keeps_resetting_the_countdown(self) -> None:
+    def test_activity_holds_the_undecided_rows(self) -> None:
         self.bridge._review_items = [dict(RISKY)]
-        self.bridge.noteReviewActivity()
-        self.silence(REVIEW_AUTO_ACCEPT_SECONDS - 5)
-        before = self.bridge._review_last_activity
+        self.bridge._arm_review_idle_timer()
+        self.silence()
         self.bridge.noteReviewActivity()  # a click, an edit or a scroll
-        self.assertGreater(self.bridge._review_last_activity, before)
+        self.assertFalse(self.bridge.reviewAutoAcceptActive)
         with patch("local_subtitle_tool.bridge.omit_review_items") as omit:
             self.bridge._tick()
         omit.assert_not_called()

@@ -6,6 +6,9 @@ import "."
 import "components"
 
 Item {
+    id: page
+    readonly property bool narrow: width < 980
+
     component SettingLabel: ColumnLayout {
         property string title: ""
         property string detail: ""
@@ -51,7 +54,7 @@ Item {
             ScrollView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.rightMargin: 30
+                Layout.rightMargin: page.narrow ? 0 : 30
                 contentWidth: availableWidth
                 clip: true
 
@@ -294,9 +297,10 @@ Item {
                 }
             }
 
-            Rectangle { Layout.fillHeight: true; Layout.preferredWidth: 1; color: Theme.line }
+            Rectangle { visible: !page.narrow; Layout.fillHeight: true; Layout.preferredWidth: 1; color: Theme.line }
 
             Text {
+                visible: !page.narrow
                 Layout.preferredWidth: 250
                 Layout.fillHeight: true
                 Layout.leftMargin: 28

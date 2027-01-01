@@ -97,6 +97,7 @@ Item {
                     model: bridge.jobs
                     delegate: Item {
                         required property var modelData
+                        required property int index
                         width: parent.width
                         height: 82
 
@@ -148,7 +149,8 @@ Item {
                                       ? bridge.tr("이어서 진행", bridge.uiLanguage)
                                       : bridge.tr("결과 폴더", bridge.uiLanguage)
                                 kind: index === 0 && modelData.incomplete ? "primary" : "default"
-                                enabled: !bridge.busy && !modelData.registry_error
+                                // Results stay reachable while another job runs; resuming waits for it.
+                                enabled: !modelData.registry_error && (!bridge.busy || !modelData.incomplete)
                                 onClicked: {
                                     if (modelData.incomplete)
                                         bridge.resumeJob(modelData.job_id)

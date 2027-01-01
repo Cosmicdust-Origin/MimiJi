@@ -175,7 +175,7 @@ class Release098Tests(unittest.TestCase):
 
             finish.assert_called_once()
 
-    def test_review_activity_resets_timer_but_held_only_review_does_not_arm(self) -> None:
+    def test_opened_review_counts_down_but_held_only_strict_review_does_not(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             bridge = self._bridge(root)
@@ -185,14 +185,14 @@ class Release098Tests(unittest.TestCase):
             bridge._review_items = [
                 {"raw_id": 1, "kind": "review", "ko": "번역", "resolved": False}
             ]
-            bridge.noteReviewActivity()
+            bridge._arm_review_idle_timer()
             self.assertTrue(bridge.reviewAutoAcceptActive)
             self.assertEqual(bridge.reviewAutoAcceptSeconds, REVIEW_AUTO_ACCEPT_SECONDS)
 
             bridge._review_items = [
                 {"raw_id": 2, "kind": "held", "ko": "", "resolved": False}
             ]
-            bridge.noteReviewActivity()
+            bridge._arm_review_idle_timer()
             self.assertFalse(bridge.reviewAutoAcceptActive)
 
     def test_manually_resolved_review_arms_auto_finish_countdown(self) -> None:
